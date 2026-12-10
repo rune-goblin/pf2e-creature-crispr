@@ -15,6 +15,8 @@ import {
   getEffectiveValue,
   readFastHealingRule,
   setFastHealingRuleValue,
+  linkDamageDiceRules,
+  applyDamageDiceRules,
   composeFastHealingName
 } from '../logic/abilityScaling';
 import { composeStrikeItemData, strikeBenchmarkFlag, cloneStrike, replaceValue } from './strikeItemBuilder';
@@ -239,6 +241,14 @@ export async function updateAbilityItems(
       }
     }
 
+    if (scalableValues?.length) {
+      const itemRules = item.system?.rules as Array<Record<string, unknown>> | undefined;
+      scalableValues = linkDamageDiceRules(scalableValues, itemRules);
+      const rulesBase = (update['system.rules'] as Array<Record<string, unknown>> | undefined) ?? itemRules;
+      const diceRules = applyDamageDiceRules(rulesBase, scalableValues, level);
+      if (diceRules) update['system.rules'] = diceRules;
+    }
+
     if (template && scalableValues && scalableValues.length > 0) {
       const benchmarkData: AbilityBenchmarkData = {
         descriptionTemplate: template,
@@ -362,20 +372,24 @@ export async function syncAbilityItemsForLevel(actor: NPCPF2e, level: number): P
       continue;
     }
 
+    const itemRules = item.system?.rules as Array<Record<string, unknown>> | undefined;
+    const scalableValues = linkDamageDiceRules(benchmarkData.scalableValues, itemRules);
+
     // Render the description with scaled values for the new level
     const scaledDescription = renderAbilityDescription(
       benchmarkData.descriptionTemplate,
-      benchmarkData.scalableValues,
+      scalableValues,
       level
     );
 
     const update: EmbeddedDocumentUpdateData = {
       _id: item.id,
-      'system.description.value': scaledDescription
+      'system.description.value': scaledDescription,
+      [`flags.${CREATURE_FLAG}.${ABILITY_BENCHMARK_KEY}.scalableValues`]: scalableValues
     };
 
     // Fast healing / regeneration: rescale the amount on the rule + name (it isn't in the prose).
-    const healingSV = benchmarkData.scalableValues.find((v) => v.type === 'healing');
+    const healingSV = scalableValues.find((v) => v.type === 'healing');
     const fh = readFastHealingRule(item.system?.rules as Array<Record<string, unknown>> | undefined);
     if (healingSV && fh) {
       healingSV.healingKind ??= fh.kind;
@@ -390,6 +404,10 @@ export async function syncAbilityItemsForLevel(actor: NPCPF2e, level: number): P
         update.name = composeFastHealingName(item.name, amount);
       }
     }
+
+    const rulesBase = (update['system.rules'] as Array<Record<string, unknown>> | undefined) ?? itemRules;
+    const diceRules = applyDamageDiceRules(rulesBase, scalableValues, level);
+    if (diceRules) update['system.rules'] = diceRules;
 
     updates.push(update);
   }

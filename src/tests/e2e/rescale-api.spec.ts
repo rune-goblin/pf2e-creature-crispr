@@ -6,6 +6,8 @@ import { deleteActors } from './fixtures/creature-ui';
 const ORC_RAIDING_PARTY = 'Compendium.pf2e.battlecry-bestiary.Actor.pC7oMxW93OArImq9'; // level 5 troop
 // Level 9 troop whose stealth carries a thematic `special` variant ("+20 in forests").
 const ARBOREAL_COPSE = 'Compendium.pf2e.battlecry-bestiary.Actor.yHSlSwhlmgTZYNWs';
+// Level 3; Sneak Attack carries a 1d6 precision DamageDice rule beside "an additional 1d6 precision damage".
+const NOBLE = 'Compendium.pf2e.pathfinder-npc-core.Actor.lSRNLWRwi9Vhfy25';
 
 test.describe('rescaleActorToLevel API', () => {
   const trash: string[] = [];
@@ -94,5 +96,29 @@ test.describe('rescaleActorToLevel API', () => {
     // stayed at 20 and the "bonus" variant ended up worse than the base.
     expect(result.after.base).toBe(23);
     expect(result.after.special).toEqual([{ base: 28, label: 'in forests', predicate: ['in-forests'] }]);
+  });
+
+  test('a DamageDice rule rescales with the dice its prose names', async ({ gmPage }) => {
+    const result = await gmPage.evaluate(
+      async ({ uuid, mod }) => {
+        const api = (window as any).game.modules.get(mod).api;
+        const id = await api.importCreatureFromCompendium(uuid);
+        const actor = (window as any).game.actors.get(id);
+        await api.rescaleActorToLevel(id, 16);
+        const item = (actor.items.contents as any[]).find((i) => i.name === 'Sneak Attack');
+        return {
+          id,
+          level: actor.system.details.level.value as number,
+          rule: item.system.rules.find((r: any) => r.key === 'DamageDice'),
+          description: item.system.description.value as string
+        };
+      },
+      { uuid: NOBLE, mod: MODULE_ID }
+    );
+    trash.push(result.id);
+
+    expect(result.level).toBe(16);
+    expect(result.description).toContain('additional 3d6 precision damage');
+    expect(result.rule).toMatchObject({ diceNumber: 3, dieSize: 'd6', predicate: ['target:condition:off-guard'] });
   });
 });

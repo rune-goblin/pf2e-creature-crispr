@@ -218,6 +218,10 @@ export interface ScalableValue {
   baseLevel?: number;          // Creature level at which this value was parsed. When the current level matches, the recommendation is the literal `originalValue` instead of the (lossy) benchmark-scaled form.
   damageType?: string;         // For damage/persistent: fire, cold, poison, etc.
   healingKind?: 'fast-healing' | 'regeneration';  // For healing: which corpus curve scales it (regeneration runs a band higher and snaps to 5s). Absent on legacy data → treated as fast-healing.
+  // For damage/persistent: indexes into the item's `system.rules` of DamageDice rules that grant
+  // these dice (Sneak Attack's rule beside its "1d6 precision damage" prose). Saving writes the
+  // value's dice back onto each rule so the rule and the text stay in step.
+  damageDiceRules?: number[];
   checkType?: string;          // For dc: the save type (will, fortitude, reflex) from @Check format
   conditionSlug?: string;      // For condition: the conditionitems slug, e.g. "Drained"
   conditionLabel?: string;     // For condition: the display name from the link label, e.g. "Drained"
