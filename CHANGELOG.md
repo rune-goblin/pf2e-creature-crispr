@@ -5,6 +5,17 @@ Notable changes to **PF2E Creature CRISPR**. Format follows
 
 ## [Unreleased]
 
+## [0.13.1] — 2026-12-10
+
+### Fixed
+
+- **DamageDice rules scale with their abilities.** `rescaleActorToLevel` and editor level changes left
+  a rule-granted bonus at the base creature's dice: the Noble's Sneak Attack kept `1d6` precision
+  from level 3 to 16. The description parser now reads prose precision damage ("an additional 1d6
+  precision damage"), and each DamageDice rule with a literal count and die size follows the
+  description value with the same dice, so rule and text move together (`1d6` → `3d6`). Rules that
+  add a weapon die, formula counts, and FlatModifier rules stay as authored.
+
 ## [0.13.0] — 2026-09-26
 
 ### Fixed
