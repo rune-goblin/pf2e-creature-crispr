@@ -42,7 +42,7 @@ function isSkillCheckDc(sv: ScalableValue): boolean {
   return sv.type === 'dc' && sv.checkType !== undefined && !DC_SAVES.has(sv.checkType);
 }
 
-function hasCustomValue<T extends ScalableValue>(sv: T): sv is Customized<T> {
+export function hasCustomValue<T extends ScalableValue>(sv: T): sv is Customized<T> {
   return sv.customValue !== undefined && sv.customValue.length > 0;
 }
 

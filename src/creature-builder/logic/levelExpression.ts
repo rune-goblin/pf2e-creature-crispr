@@ -1,9 +1,10 @@
 import { parseDiceFormulaAverage } from './abilityBenchmarks';
 
 // ============================================================================
-// DAMAGE TYPES (PF2e Remaster)
+// DAMAGE INSTANCES
 // ============================================================================
 
+// PF2e Remaster names.
 export const DAMAGE_TYPES = [
   // Physical
   'bludgeoning', 'piercing', 'slashing', 'bleed',
@@ -20,23 +21,18 @@ export const DAMAGE_TYPES = [
 // matched outside the capture group so they're preserved when only group 1 is swapped for a placeholder.
 const INSTANCE_FORMULA_PATTERN = /^\(?\s*(\d+d\d+(?:\s*[+-]\s*\d+)?|\d+)\s*(?=$|\)|\[|,|\|)/;
 
+const BRACKET_DEPTH = new Map([['[', 1], ['(', 1], [']', -1], [')', -1]]);
+
 /** Split on `delim`, but only at the top bracket/paren nesting level. */
 export function splitTopLevel(s: string, delim: string): string[] {
-  const out: string[] = [];
+  const parts = [''];
   let depth = 0;
-  let cur = '';
   for (const c of s) {
-    if (c === '[' || c === '(') depth++;
-    else if (c === ']' || c === ')') depth--;
-    if (c === delim && depth === 0) {
-      out.push(cur);
-      cur = '';
-    } else {
-      cur += c;
-    }
+    depth += BRACKET_DEPTH.get(c) ?? 0;
+    if (c === delim && depth === 0) parts.push('');
+    else parts[parts.length - 1] += c;
   }
-  out.push(cur);
-  return out;
+  return parts;
 }
 
 /** Average of a dice formula or a flat integer ("7" → 7, "2d6+4" → 11). */
@@ -51,14 +47,18 @@ interface DamageInstance {
   healing: boolean;       // @Damage[N[healing]] is self-healing, not damage
 }
 
-function instanceFlags(instance: string): Pick<DamageInstance, 'persistent' | 'healing' | 'damageType'> {
-  const tokens = [...instance.matchAll(/\[([^\]]+)\]/g)].flatMap(b =>
-    b[1].split(',').map(t => t.trim().toLowerCase())
+function bracketLabels(instance: string): string[] {
+  return [...instance.matchAll(/\[([^\]]+)\]/g)].flatMap((group) =>
+    group[1].split(',').map((label) => label.trim().toLowerCase())
   );
+}
+
+function instanceFlags(instance: string): Pick<DamageInstance, 'persistent' | 'healing' | 'damageType'> {
+  const labels = bracketLabels(instance);
   return {
-    persistent: tokens.includes('persistent'),
-    healing: tokens.includes('healing'),
-    damageType: tokens.find(t => DAMAGE_TYPES.includes(t))
+    persistent: labels.includes('persistent'),
+    healing: labels.includes('healing'),
+    damageType: labels.find((label) => DAMAGE_TYPES.includes(label))
   };
 }
 
@@ -140,16 +140,18 @@ const LEXERS: readonly Lexer[] = [
   }
 ];
 
+function lexAt(expr: string, i: number): Lexeme | null | undefined {
+  return LEXERS.find((l) => l.starts(expr, i))?.lex(expr, i);
+}
+
 function tokenizeLevelExpr(expr: string): ExprToken[] | null {
-  const tokens: ExprToken[] = [];
-  let i = 0;
-  while (i < expr.length) {
-    const lexeme = LEXERS.find((l) => l.starts(expr, i))?.lex(expr, i);
+  const lexemes: Lexeme[] = [];
+  for (let i = 0; i < expr.length; i = lexemes[lexemes.length - 1].end) {
+    const lexeme = lexAt(expr, i);
     if (!lexeme) return null;
-    if (lexeme.token) tokens.push(lexeme.token);
-    i = lexeme.end;
+    lexemes.push(lexeme);
   }
-  return tokens;
+  return lexemes.flatMap((lexeme) => (Object.hasOwn(lexeme, 'token') ? [lexeme.token as ExprToken] : []));
 }
 
 type LevelFn = (...args: number[]) => number;
@@ -172,9 +174,8 @@ const FN_FAMILIES: ReadonlyArray<{ fns: Record<string, LevelFn>; accepts: (argCo
   { fns: TERNARY_FNS, accepts: (argCount) => argCount === 3 }
 ];
 
-type BinaryOp = (a: number, b: number) => number;
-const ADDITIVE_OPS: Record<string, BinaryOp> = { '+': (a, b) => a + b, '-': (a, b) => a - b };
-const MULTIPLICATIVE_OPS: Record<string, BinaryOp> = { '*': (a, b) => a * b, '/': (a, b) => a / b };
+const ADDITIVE_OPS: Record<string, LevelFn> = { '+': (a, b) => a + b, '-': (a, b) => a - b };
+const MULTIPLICATIVE_OPS: Record<string, LevelFn> = { '*': (a, b) => a * b, '/': (a, b) => a / b };
 
 const PARSE_FAIL = Symbol('parse-fail');
 
@@ -194,7 +195,7 @@ function expectSym(cur: ExprCursor, sym: string): void {
   cur.pos++;
 }
 
-function takeOperator(cur: ExprCursor, ops: Record<string, BinaryOp>): BinaryOp | undefined {
+function takeOperator(cur: ExprCursor, ops: Record<string, LevelFn>): LevelFn | undefined {
   const sym = peekSym(cur);
   // Own keys only, so a key another module adds to Object.prototype never reads as an operator.
   if (sym === undefined || !Object.hasOwn(ops, sym)) return undefined;
@@ -204,7 +205,7 @@ function takeOperator(cur: ExprCursor, ops: Record<string, BinaryOp>): BinaryOp 
 
 function parseOperatorChain(
   cur: ExprCursor,
-  ops: Record<string, BinaryOp>,
+  ops: Record<string, LevelFn>,
   parseOperand: (cur: ExprCursor) => number
 ): number {
   let value = parseOperand(cur);
@@ -268,6 +269,11 @@ function parsePrimary(cur: ExprCursor): number {
   }
 }
 
+function exprCursor(expr: string, level: number): ExprCursor | null {
+  const tokens = tokenizeLevelExpr(expr);
+  return tokens && { tokens, level, pos: 0 };
+}
+
 /**
  * Evaluate a PF2e level-derived count expression at a concrete level. Supports + - * /,
  * parentheses, @actor.level, the floor/ceil/round/abs unary fns, variadic max/min, the
@@ -275,13 +281,12 @@ function parsePrimary(cur: ExprCursor): number {
  * function, or arity it doesn't recognise so callers can leave the macro untouched.
  */
 export function evalLevelExpression(expr: string, level: number): number | null {
-  const tokens = tokenizeLevelExpr(expr);
-  if (!tokens) return null;
-  const cur: ExprCursor = { tokens, level, pos: 0 };
+  const cur = exprCursor(expr, level);
+  if (!cur) return null;
   try {
     const v = parseExpr(cur);
-    if (cur.pos !== tokens.length) return null; // trailing tokens — malformed
-    return Number.isFinite(v) ? v : null;
+    // Leftover tokens mean the expression is malformed.
+    return cur.pos === cur.tokens.length && Number.isFinite(v) ? v : null;
   } catch (e) {
     if (e === PARSE_FAIL) return null;
     throw e;

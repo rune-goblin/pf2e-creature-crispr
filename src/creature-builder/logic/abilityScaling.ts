@@ -69,11 +69,10 @@ export {
   renderAbilityDescriptionHtml
 } from './abilityRendering';
 export {
-  applyDamageDiceRules,
   buildFastHealingRule,
   composeFastHealingName,
-  linkDamageDiceRules,
   readFastHealingRule,
   setFastHealingRuleValue,
   type FastHealingRuleData
 } from './abilityRules';
+export { applyDamageDiceRules, linkDamageDiceRules } from './damageDiceRules';

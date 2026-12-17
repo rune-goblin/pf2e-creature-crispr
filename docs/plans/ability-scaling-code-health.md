@@ -71,6 +71,9 @@ one description, and all of them write to shared state (`replacements`, `scalabl
    `abilityScaling.corpus.test.ts` already reads) and diffs later runs against that recording. The
    recording is generated locally and gitignored, and the tool skips itself when the corpus or the
    recording is absent, so fresh clones and CI stay green.
+8. **`damageDiceRules.ts` holds the DamageDice rule linking and application (W5, 2026-12-17).**
+   Splitting them out of `abilityRules.ts` makes the Fast Healing helpers a leaf again and takes both
+   files to 10. The barrel re-exports `linkDamageDiceRules` and `applyDamageDiceRules` from it.
 
 ## Target module map
 
@@ -237,6 +240,14 @@ makes the Fast Healing helpers a leaf again; log that module as a decision.
 | W4 | `abilityTiers.ts` | 9.68 | Primitive Obsession (46%) only |
 | W4 | `troopLines.ts` | 10.0 | |
 | W4 | `abilityRules.ts` | 9.38 | Overall Code Complexity only; W5 `damageDiceRules.ts` split |
+| W5 | `abilityRendering.ts` | 9.68 | Primitive Obsession (57%) only |
+| W5 | `levelExpression.ts` | 9.68 | Duplication cleared; Primitive Obsession (45%) only |
+| W5 | `abilityRules.ts` | 10.0 | Fast Healing helpers only; a leaf again |
+| W5 | `damageDiceRules.ts` | 10.0 | New (decision 8) |
+| W5 | `abilityDescriptionParser.ts` | 10.0 | Dead `isNaN` guards removed |
+| W5 | `abilityTiers.ts` | 9.68 | Unchanged score; `hasCustomValue` exported for rendering |
+| final | `abilityBenchmarkTables.ts`, `troopLines.ts` | 10.0 | Untouched in W5 |
+| final | `abilityBenchmarks.ts` | 9.53 | Untouched since W1 |
 
 ## Non-goals
 
@@ -258,6 +269,9 @@ Pre-existing behaviour that the golden diff now pins; each needs Mark's call and
   approval**. A sign-folding loop would restore the unary limit for about +2 cc.
 - `constructor(3)+1` evaluates to 4 in `evalLevelExpression`: `FN_FAMILIES` lookups follow the
   prototype chain, as the old branch chain did.
+- Under `Object.prototype` pollution of `token` (W5), the old tokenizer read the polluted value for
+  whitespace lexemes and returned wrong results; the new one reads own keys only and evaluates
+  correctly. Accepted: no plain-data input reaches the difference.
 
 - Beiran Frosthunt "Icy Japes" (`lost-omens-bestiary/shining-kingdoms`) parses to a damage value with
   `benchmark: NaN` at every level.

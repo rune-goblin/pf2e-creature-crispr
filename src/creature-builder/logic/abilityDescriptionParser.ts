@@ -447,7 +447,6 @@ function scanCheckMacro(ctx: ParseContext, match: RegExpExecArray): void {
 function scanPlainDc(ctx: ParseContext, match: RegExpExecArray): void {
   const rawDigits = match[1] || match[2];
   const dc = parseInt(rawDigits, 10);
-  if (isNaN(dc)) return;
   if (ctx.followsCheck(match)) return;
 
   // Replace only the "DC N" / "N DC" clause, leaving any trailing save name. The clause sits at
@@ -521,7 +520,7 @@ function scanAreaTemplates(ctx: ParseContext): void {
 function scanConditionLink(ctx: ParseContext, match: RegExpExecArray): void {
   const [macro, slug, label, digits] = match;
   const value = parseInt(digits, 10);
-  if (!VALUED_CONDITIONS.has(slug.toLowerCase()) || isNaN(value)) return;
+  if (!VALUED_CONDITIONS.has(slug.toLowerCase())) return;
 
   ctx.replaceMatch(match, `${macro.slice(0, macro.length - 1 - digits.length)}${ctx.placeholder}}`);
   ctx.record({
