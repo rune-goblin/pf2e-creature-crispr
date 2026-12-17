@@ -232,6 +232,7 @@ makes the Fast Healing helpers a leaf again; log that module as a decision.
 | W2 | `abilityDescriptionParser.ts` | 6.65 | `parseAbilityDescription` cc 68, 288 LoC; `parseAbilityDescriptionWithReport` depth 5; W3 targets |
 | W2 | `abilityRules.ts` | 9.21 | Gained `applyDamageDiceRules` |
 | W2 | `abilityScaling.ts` | — | Re-exports only. `code_health_review` returns zero findings and `score: null`; `code_health_score` answers "Could not determine" for a function-free file. Taken as meeting W2's "scores 10" |
+| W3 | `abilityDescriptionParser.ts` | 10.0 | `ParseContext` + seven scanners; max cc 6, max depth 2; no findings |
 
 ## Non-goals
 
@@ -241,6 +242,19 @@ makes the Fast Healing helpers a leaf again; log that module as a decision.
   the two belongs to another change.
 - The other two hotspots, `editor/store.svelte.ts` (5.77) and `services/actorQueries.ts` (6.26),
   stay out of scope.
+
+## Follow-ups found during the refactor (outside this plan)
+
+Pre-existing behaviour that the golden diff now pins; each needs Mark's call and a re-record.
+
+- Beiran Frosthunt "Icy Japes" (`lost-omens-bestiary/shining-kingdoms`) parses to a damage value with
+  `benchmark: NaN` at every level.
+- The persistent-damage claim is keyed by formula text, so prose that repeats a persistent clause's
+  formula stays unscaled ("3d4 poison damage, 3d4 persistent poison damage": the direct 3d4 never
+  scales). 12 of 50,984 distinct corpus descriptions. Pinned by a characterization test in
+  `abilityDescriptionParser.test.ts`.
+- `@Template[type:|distance:10]` and `@Template[|distance:10]` throw a `TypeError` in
+  `templateDistanceLabel`.
 
 ## House rules (`CLAUDE.md`)
 

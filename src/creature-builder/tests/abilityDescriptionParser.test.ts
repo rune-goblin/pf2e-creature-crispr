@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest';
+import { parseAbilityDescription, parseAbilityDescriptionWithReport } from '@/creature-builder/logic/abilityScaling';
+
+const parse = (html: string) => parseAbilityDescription(html, 5);
+const originals = (html: string) => parse(html).scalableValues.map((v) => `${v.type}:${v.originalValue}`);
+
+describe('state the parser scans share', () => {
+  it('numbers placeholders in scan order, wherever the values sit in the text', () => {
+    const html = '<p>@UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2}, '
+      + '@Template[type:burst|distance:10] within 60 feet, DC 20 Will, @Check[reflex|dc:22|basic], '
+      + '2d6 fire damage, 1d4 persistent fire damage, @Damage[3d8[cold]]</p>';
+    expect(originals(html)).toEqual([
+      'damage:3d8', 'persistent:1d4', 'damage:2d6', 'dc:22', 'dc:20',
+      'distance:10', 'distance:60', 'condition:2'
+    ]);
+    expect(parse(html).template).toBe(
+      '<p>@UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened {7}}, '
+      + '@Template[type:burst|distance:{5}] within {6} feet, DC {4} Will, @Check[reflex|dc:{3}|basic], '
+      + '{2} fire damage, {1} persistent fire damage, @Damage[{0}[cold]]</p>'
+    );
+  });
+
+  it('gives each instance of a macro the next placeholder, repeated formulas included', () => {
+    const html = '<p>@Damage[2d6[fire],2d6[cold],(1d4 + 1)[bleed]]</p>';
+    expect(originals(html)).toEqual(['damage:2d6', 'damage:2d6', 'damage:1d4 + 1']);
+    expect(parse(html).template).toBe('<p>@Damage[{0}[fire],{1}[cold],({2})[bleed]]</p>');
+  });
+
+  it('leaves a prose formula to the macro that claimed it', () => {
+    const html = '<p>@Damage[2d6[fire]]{2d6 fire damage} and 2d8 cold damage</p>';
+    expect(originals(html)).toEqual(['damage:2d6', 'damage:2d8']);
+    expect(parse(html).template).toBe('<p>@Damage[{0}[fire]]{2d6 fire damage} and {1} cold damage</p>');
+  });
+
+  it('leaves prose repeating a persistent clause\'s formula unscaled', () => {
+    const html = '<p>1d6 persistent bleed damage, then 1d6 slashing damage and 2d4 slashing damage</p>';
+    expect(originals(html)).toEqual(['persistent:1d6', 'damage:2d4']);
+    expect(parse(html).template).toBe(
+      '<p>{0} persistent bleed damage, then 1d6 slashing damage and {1} slashing damage</p>'
+    );
+  });
+
+  it('reads a plain DC in the window after an @Check as that check\'s DC', () => {
+    const html = '<p>@Check[fortitude|dc:22] (DC 22 Fortitude). Much later, after more than fifty '
+      + 'characters of prose, a DC 18 Will save.</p>';
+    expect(originals(html)).toEqual(['dc:22', 'dc:18']);
+    expect(parse(html).template).toBe(
+      '<p>@Check[fortitude|dc:{0}] (DC 22 Fortitude). Much later, after more than fifty '
+      + 'characters of prose, a DC {1} Will save.</p>'
+    );
+  });
+
+  it('reports the tokens inside a malformed snippet once', () => {
+    const { inlines } = parseAbilityDescriptionWithReport('<p>@Damage then @Check</p>', 5);
+    expect(inlines).toEqual([
+      expect.objectContaining({ kind: 'damage', reason: 'missing-payload', text: '@Damage then @Check</p>' })
+    ]);
+  });
+});

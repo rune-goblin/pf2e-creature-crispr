@@ -3,7 +3,6 @@ import {
   damageToBenchmark,
   dcToBenchmark,
   healingToBenchmark,
-  parseDiceFormulaAverage,
   persistentDamageToBenchmark
 } from './abilityBenchmarks';
 import {
@@ -41,8 +40,11 @@ const DC_PATTERN = /(?:DC\s*(\d+)|(\d+)\s*DC)\s*(?:basic\s+)?(?:Fortitude|Reflex
 const CHECK_DEDUP_WINDOW = 50;
 
 // Matches a whole @Check[...] macro; the inner segments are parsed by hand (the DC may be in any
-// position and the check type may be a save, skill, or hyphenated/spaced lore — parsed inline in parseAbilityDescription).
+// position and the check type may be a save, skill, or hyphenated/spaced lore — parsed in readCheckMacro).
 export const AT_CHECK_MACRO = /@Check\[([^\]]+)\]/gi;
+
+// An @Check segment whose DC is computed elsewhere: against:/defense: targets and dc:resolve(...).
+const DERIVED_DC_SEGMENT = /^(?:against:|defense:|dc:resolve)/;
 
 // Matches a whole @Damage[...] macro, tolerating one level of bracket nesting (the [type] / [splash]
 // / [precision] sub-brackets). The PF2e @Damage grammar is recursive — parenthesised sums, nested
@@ -121,6 +123,417 @@ export interface ParsedAbilityReport extends ParsedAbility {
   inlines: InlineReportEntry[];
 }
 
+interface Replacement {
+  start: number;
+  end: number;
+  text: string;
+}
+
+type MatchVisitor = (ctx: ParseContext, match: RegExpExecArray) => void;
+
+/**
+ * The state the scans of one description share. The scans run in a fixed order and number their
+ * placeholders from one counter: a value's placeholder is its index in `scalableValues`.
+ */
+class ParseContext {
+  readonly description: string;
+  readonly level: number;
+  readonly troopLineAt: (index: number) => ResolvedTroopLine | undefined;
+  private readonly inlineReport: InlineReportEntry[] | undefined;
+  private readonly scalableValues: ScalableValue[] = [];
+  // Each entry replaces description[start, end) with `text`. Offsets keep a fragment that repeats
+  // elsewhere in the prose from being substituted at the wrong occurrence.
+  private readonly replacements: Replacement[] = [];
+  // What the macro scans read, for the prose scans after them to skip: the formulas of @Damage
+  // macros and persistent clauses, and where each @Check starts.
+  private readonly claimed = { formulas: new Set<string>(), checkStarts: new Set<number>() };
+
+  constructor(description: string, level: number, inlineReport?: InlineReportEntry[]) {
+    this.description = description;
+    this.level = level;
+    this.inlineReport = inlineReport;
+    this.troopLineAt = troopAttackLineResolver(description);
+  }
+
+  // Each scan gets its own copy: the patterns are module-level /g regexes, and a shared instance
+  // carries `lastIndex` from one use to the next.
+  matches(pattern: RegExp): Iterable<RegExpExecArray> {
+    return this.description.matchAll(new RegExp(pattern.source, 'gi'));
+  }
+
+  forEachMatch(pattern: RegExp, visit: MatchVisitor): void {
+    for (const match of this.matches(pattern)) visit(this, match);
+  }
+
+  /** The placeholder the next recorded value takes. */
+  get placeholder(): string {
+    return `{${this.scalableValues.length}}`;
+  }
+
+  record(value: ScalableValue): number {
+    return this.scalableValues.push(value) - 1;
+  }
+
+  replace(replacement: Replacement): void {
+    this.replacements.push(replacement);
+  }
+
+  replaceMatch(match: RegExpExecArray, text: string): void {
+    this.replace({ start: match.index, end: match.index + match[0].length, text });
+  }
+
+  claimFormula(formula: string): void {
+    this.claimed.formulas.add(formula);
+  }
+
+  isClaimedFormula(formula: string): boolean {
+    return this.claimed.formulas.has(formula);
+  }
+
+  claimCheck(match: RegExpExecArray): void {
+    this.claimed.checkStarts.add(match.index);
+  }
+
+  followsCheck(match: RegExpExecArray): boolean {
+    return Array.from(this.claimed.checkStarts).some(
+      (start) => match.index >= start && match.index < start + CHECK_DEDUP_WINDOW
+    );
+  }
+
+  /** The scans fill an entry in after filing it, so it comes back even when no report was asked for. */
+  account(entry: InlineReportEntry): InlineReportEntry {
+    this.inlineReport?.push(entry);
+    return entry;
+  }
+
+  stampLine(indexes: number[], resolved: ResolvedTroopLine): void {
+    stampTroopLine(this.scalableValues, indexes, resolved, this.level);
+  }
+
+  result(): ParsedAbility {
+    // Right-to-left, so each splice leaves earlier offsets valid.
+    this.replacements.sort((a, b) => b.start - a.start);
+    let template = this.description;
+    for (const r of this.replacements) {
+      template = template.slice(0, r.start) + r.text + template.slice(r.end);
+    }
+    return { template, scalableValues: this.scalableValues };
+  }
+}
+
+type DamageKind = 'damage' | 'persistent' | 'healing';
+
+const BENCHMARK_BY_KIND: Record<DamageKind, (average: number, level: number) => number> = {
+  damage: damageToBenchmark,
+  persistent: persistentDamageToBenchmark,
+  healing: healingToBenchmark
+};
+
+interface DamageRead {
+  formula: string;
+  damageType: string | undefined;
+}
+
+function damageValue(ctx: ParseContext, kind: DamageKind, read: DamageRead): ScalableValue {
+  return {
+    type: kind,
+    benchmark: BENCHMARK_BY_KIND[kind](formulaAverage(read.formula), ctx.level),
+    originalValue: read.formula,
+    baseLevel: ctx.level,
+    damageType: read.damageType
+  };
+}
+
+type ExtractedInstance = NonNullable<ReturnType<typeof extractLevelDerivedDiceInstance>>;
+
+function damageKind(instance: ExtractedInstance): DamageKind {
+  if (instance.healing) return 'healing';
+  return instance.persistent ? 'persistent' : 'damage';
+}
+
+interface DamageMacroDraft {
+  inner: string;
+  templated: string;
+  matched: boolean;
+  plainIndexes: number[];
+  account: InlineReportEntry;
+}
+
+function leaveVerbatim(draft: DamageMacroDraft, instance: string): void {
+  const text = instance.trim();
+  if (text) draft.account.leftover.push(text);
+}
+
+// A clean static instance replaces its own formula; a level-derived dice count
+// (floor(1 + @actor.level/2)d6) is evaluated at this level to a concrete NdM and swaps the whole
+// count expression. Anything else (compound sums, @item expressions) is left verbatim.
+function scanDamageInstance(ctx: ParseContext, draft: DamageMacroDraft, instance: string): void {
+  const stat = extractDamageInstance(instance);
+  const extracted = stat
+    ? { ...stat, matchText: stat.formula }
+    : extractLevelDerivedDiceInstance(instance, ctx.level);
+  if (!extracted) {
+    leaveVerbatim(draft, instance);
+    return;
+  }
+
+  const kind = damageKind(extracted);
+  const damageType = kind === 'healing' ? undefined : extracted.damageType;
+  draft.templated = draft.templated.replace(extracted.matchText, ctx.placeholder);
+  ctx.claimFormula(extracted.formula);
+  const index = ctx.record(damageValue(ctx, kind, { formula: extracted.formula, damageType }));
+  if (kind === 'damage') draft.plainIndexes.push(index);
+  draft.account.values.push(index);
+  draft.matched = true;
+}
+
+function settleDamageAccount({ account, inner }: DamageMacroDraft): void {
+  if (!inner.trim()) {
+    account.disposition = 'malformed';
+    account.reason = 'missing-payload';
+  } else if (account.values.length) {
+    account.disposition = 'scaled';
+  } else {
+    account.reason = account.leftover.some((t) => t.includes('@')) ? 'self-scaling' : 'compound-formula';
+  }
+}
+
+// @Damage macros come first so the template keeps the macro shape. Each macro may hold several
+// comma-separated damage instances (e.g. "5d6[fire],5d6[void]"); we extract a scalable value per
+// instance and substitute only its formula, leaving parens, [type]/[splash]/[precision] brackets
+// and trailing |options flags verbatim. Macros with @actor/expression markers are skipped — they
+// already rescale themselves in Foundry.
+function scanDamageMacro(ctx: ParseContext, match: RegExpExecArray): void {
+  const macro = match[0];
+  const inner = macro.slice('@Damage['.length, -1);
+  const draft: DamageMacroDraft = {
+    inner,
+    templated: macro,
+    matched: false,
+    plainIndexes: [],
+    account: ctx.account({
+      kind: 'damage', text: macro, start: match.index, disposition: 'skipped', values: [], leftover: []
+    })
+  };
+  for (const instance of splitTopLevel(splitTopLevel(inner, '|')[0], ',')) {
+    scanDamageInstance(ctx, draft, instance);
+  }
+
+  // Every plain-damage instance in the macro is part of one troop line: published designers budget
+  // the line as a whole and split it across damage types, so the line total is what sits on the
+  // curve (across the 66 multi-term published lines the summed 3-action line reads 1.03x the high
+  // strike column, the first term alone 0.71x). Stamped once every instance is read and the total
+  // is known.
+  const line = ctx.troopLineAt(match.index);
+  if (line !== undefined) ctx.stampLine(draft.plainIndexes, line);
+  settleDamageAccount(draft);
+  if (draft.matched) ctx.replaceMatch(match, draft.templated);
+}
+
+// Both prose patterns put the formula in group 1 and its damage type in group 2.
+function recordProseFormula(ctx: ParseContext, match: RegExpExecArray, kind: DamageKind): number {
+  const formula = match[1];
+  ctx.replace({ start: match.index, end: match.index + formula.length, text: ctx.placeholder });
+  return ctx.record(damageValue(ctx, kind, { formula, damageType: match[2]?.toLowerCase() }));
+}
+
+// Runs before the plain prose scan, which skips every formula claimed here.
+function scanPersistentDamage(ctx: ParseContext, match: RegExpExecArray): void {
+  if (!DAMAGE_TYPES.includes(match[2]?.toLowerCase())) return;
+  ctx.claimFormula(match[1]);
+  recordProseFormula(ctx, match, 'persistent');
+}
+
+interface TroopLineGroup {
+  resolved: ResolvedTroopLine;
+  indexes: number[];
+}
+
+type TroopLineGroups = Map<string, TroopLineGroup>;
+
+function joinTroopLine(lines: TroopLineGroups, resolved: ResolvedTroopLine, index: number): void {
+  const key = String(resolved.line);
+  const group = lines.get(key) ?? { resolved, indexes: [] };
+  group.indexes.push(index);
+  lines.set(key, group);
+}
+
+function scanProseFormula(ctx: ParseContext, lines: TroopLineGroups, match: RegExpExecArray): void {
+  const damageType = match[2]?.toLowerCase();
+  if (ctx.isClaimedFormula(match[1])) return;
+  if (damageType && !PROSE_DAMAGE_QUALIFIERS.includes(damageType)) return;
+
+  const index = recordProseFormula(ctx, match, 'damage');
+  const resolved = ctx.troopLineAt(match.index);
+  if (resolved !== undefined) joinTroopLine(lines, resolved, index);
+}
+
+function scanProseDamage(ctx: ParseContext): void {
+  const lines: TroopLineGroups = new Map();
+  for (const match of ctx.matches(DICE_FORMULA_PATTERN)) scanProseFormula(ctx, lines, match);
+  // Prose damage carries no macro to group by, so the line itself is the group: every bare formula
+  // sitting under the same glyph is one line, exactly as the comma-separated instances of a macro are.
+  for (const { resolved, indexes } of lines.values()) ctx.stampLine(indexes, resolved);
+}
+
+interface CheckMacro {
+  statistic: string;
+  segments: string[];
+  /** The literal dc:N, the only DC form that scales. */
+  dc: number | undefined;
+}
+
+function macroSegments(match: RegExpExecArray): string[] {
+  return match[1].split('|').map((s) => s.trim());
+}
+
+function readCheckMacro(match: RegExpExecArray): CheckMacro {
+  const segments = macroSegments(match);
+  const dcSegment = segments.find((s) => /^dc:\d+$/.test(s));
+  return {
+    statistic: segments[0].toLowerCase(),
+    segments,
+    dc: dcSegment ? parseInt(dcSegment.slice(3), 10) : undefined
+  };
+}
+
+function checkAccount(match: RegExpExecArray, check: CheckMacro): InlineReportEntry {
+  return {
+    kind: 'check', text: match[0], start: match.index,
+    disposition: 'skipped', values: [], leftover: [],
+    statistic: check.statistic,
+    basic: check.segments.some((s) => s === 'basic' || s === 'basic:true'),
+    ...(check.dc === undefined ? {} : { dc: check.dc })
+  };
+}
+
+function missingDcReason(check: CheckMacro): InlineReason {
+  return check.segments.some((s) => DERIVED_DC_SEGMENT.test(s)) ? 'derived-dc' : 'no-dc';
+}
+
+function skipCheck(account: InlineReportEntry, reason: InlineReason): void {
+  account.reason = reason;
+  if (reason === 'no-dc') account.disposition = 'malformed';
+}
+
+function dcValue(ctx: ParseContext, dc: number): ScalableValue {
+  return {
+    type: 'dc',
+    benchmark: dcToBenchmark(dc, ctx.level),
+    originalValue: String(dc),
+    baseLevel: ctx.level
+  };
+}
+
+// @Check macros come before plain DCs so that scan can skip the DCs claimed here. The DC may sit
+// in any |segment (@Check[reflex|basic|dc:25|options:area-effect]) and the check type may be a
+// save, skill, or hyphenated/spaced lore. Only a literal dc:N is scalable; flat checks,
+// defense:/against: targets and dc:resolve(...) auto-derive their DC and are left alone.
+function scanCheckMacro(ctx: ParseContext, match: RegExpExecArray): void {
+  ctx.claimCheck(match);
+  const check = readCheckMacro(match);
+  const account = ctx.account(checkAccount(match, check));
+  if (check.statistic === 'flat') return skipCheck(account, 'flat-check');
+  if (check.dc === undefined) return skipCheck(account, missingDcReason(check));
+  // dc:0 is a sentinel for an externally-supplied DC
+  if (check.dc <= 0) return skipCheck(account, 'external-dc');
+
+  const value = { ...dcValue(ctx, check.dc), checkType: check.statistic };
+  ctx.replaceMatch(match, match[0].replace(`dc:${check.dc}`, `dc:${ctx.placeholder}`));
+  account.disposition = 'scaled';
+  account.values.push(ctx.record(value));
+}
+
+function scanPlainDc(ctx: ParseContext, match: RegExpExecArray): void {
+  const rawDigits = match[1] || match[2];
+  const dc = parseInt(rawDigits, 10);
+  if (isNaN(dc)) return;
+  if (ctx.followsCheck(match)) return;
+
+  // Replace only the "DC N" / "N DC" clause, leaving any trailing save name. The clause sits at
+  // the match start; its length runs to the end of the digits (DC-first) or of "DC" (digits-first).
+  const clauseLen = match[1]
+    ? match[0].indexOf(rawDigits) + rawDigits.length
+    : match[0].search(/dc/i) + 2;
+  const clauseText = ctx.description.slice(match.index, match.index + clauseLen);
+  ctx.replace({
+    start: match.index,
+    end: match.index + clauseLen,
+    text: clauseText.replace(rawDigits, ctx.placeholder)
+  });
+  ctx.record(dcValue(ctx, dc));
+}
+
+function templateAreaType(segments: string[]): string {
+  const typeSegment = segments.find((s) => s.startsWith('type:')) ?? segments[0];
+  return typeSegment.startsWith('type:') ? typeSegment.slice('type:'.length) : typeSegment;
+}
+
+// A troop's second area is the shrunken one it drops to at its segment threshold — label it by
+// that threshold so two "Burst radius" rows can be told apart.
+function reducedAreaSuffix(threshold: RegExpExecArray | null, match: RegExpExecArray): string {
+  if (threshold === null || match.index <= threshold.index) return '';
+  return ` (${threshold[0].replace(/^reduced to /i, '')})`;
+}
+
+function distanceValue(ctx: ParseContext, distance: number, distanceLabel: string): ScalableValue {
+  return {
+    type: 'distance',
+    benchmark: 0,
+    originalValue: String(distance),
+    baseLevel: ctx.level,
+    distanceLabel
+  };
+}
+
+function scanTemplate(ctx: ParseContext, threshold: RegExpExecArray | null, match: RegExpExecArray): void {
+  const segments = macroSegments(match);
+  const distanceSegment = segments.find((s) => /^distance:\d+$/.test(s));
+  if (!distanceSegment) return;
+  const distance = parseInt(distanceSegment.slice('distance:'.length), 10);
+  if (distance <= 0) return;
+
+  const label = templateDistanceLabel(templateAreaType(segments)) + reducedAreaSuffix(threshold, match);
+  ctx.replaceMatch(match, match[0].replace(distanceSegment, `distance:${ctx.placeholder}`));
+  ctx.record(distanceValue(ctx, distance, label));
+}
+
+function scanAreaRange(ctx: ParseContext, match: RegExpExecArray): void {
+  const range = parseInt(match[1], 10);
+  if (range <= 0) return;
+  ctx.replaceMatch(match, match[0].replace(match[1], ctx.placeholder));
+  ctx.record(distanceValue(ctx, range, 'Range'));
+}
+
+// @Template areas expose each distance so a GM can retune a burst/emanation/cone without
+// hand-editing the macro.
+function scanAreaTemplates(ctx: ParseContext): void {
+  const templates = [...ctx.matches(AT_TEMPLATE_MACRO)];
+  if (!templates.length) return;
+  const threshold = SALVO_MARKER.exec(ctx.description);
+  for (const match of templates) scanTemplate(ctx, threshold, match);
+  ctx.forEachMatch(AREA_RANGE_PATTERN, scanAreaRange);
+}
+
+// Valued-condition links: @UUID[…conditionitems.Item.<Slug>]{<Name> <N>}. The numeric value is
+// exposed as a 'condition' scalable so it can be edited/scaled; only known valued conditions match,
+// and only the trailing number (not the link target or name) is swapped for the placeholder.
+function scanConditionLink(ctx: ParseContext, match: RegExpExecArray): void {
+  const [macro, slug, label, digits] = match;
+  const value = parseInt(digits, 10);
+  if (!VALUED_CONDITIONS.has(slug.toLowerCase()) || isNaN(value)) return;
+
+  ctx.replaceMatch(match, `${macro.slice(0, macro.length - 1 - digits.length)}${ctx.placeholder}}`);
+  ctx.record({
+    type: 'condition',
+    benchmark: 0,
+    originalValue: String(value),
+    baseLevel: ctx.level,
+    conditionSlug: slug,
+    conditionLabel: label.trim()
+  });
+}
+
 /**
  * Parse an ability description and extract scalable values
  * Returns a template with placeholders and the extracted values
@@ -130,385 +543,61 @@ export function parseAbilityDescription(
   level: number,
   inlineReport?: InlineReportEntry[]
 ): ParsedAbility {
-  const scalableValues: ScalableValue[] = [];
-  let template = description;
-  let placeholderIndex = 0;
-
-  // Each entry replaces description[start, end) with `text`; applied right-to-left at the end so
-  // earlier offsets stay valid. Position-based (not content-based) so a fragment that repeats
-  // elsewhere in the prose can't be substituted at the wrong occurrence.
-  const replacements: Array<{ start: number; end: number; text: string }> = [];
-
-  // Track which formulas we've already processed (to avoid double-matching persistent + regular)
-  const processedFormulas = new Set<string>();
-
-  const troopLineAt = troopAttackLineResolver(description);
-
-  // Find PF2e @Damage macros FIRST so we preserve the macro shape in the template. Each macro may
-  // hold several comma-separated damage instances (e.g. "5d6[fire],5d6[void]"); we extract a
-  // scalable value per instance and substitute only its formula, leaving parens, [type]/[splash]/
-  // [precision] brackets and trailing |options flags verbatim. Macros with @actor/expression markers
-  // are skipped — they already rescale themselves in Foundry.
-  let atDamageMatch;
-  const atDamageRegex = new RegExp(AT_DAMAGE_MACRO.source, 'gi');
-  while ((atDamageMatch = atDamageRegex.exec(description)) !== null) {
-    const macro = atDamageMatch[0];
-    const macroStart = atDamageMatch.index;
-    const inner = macro.slice('@Damage['.length, -1);
-    const instances = splitTopLevel(splitTopLevel(inner, '|')[0], ',');
-
-    const account: InlineReportEntry | undefined = inlineReport && {
-      kind: 'damage', text: macro, start: macroStart, disposition: 'skipped', values: [], leftover: []
-    };
-    if (account) inlineReport!.push(account);
-
-    let templatedMacro = macro;
-    let matched = false;
-    // Every plain-damage instance in the macro is part of one troop line: published designers budget
-    // the line as a whole and split it across damage types, so the line total is what sits on the
-    // curve (across the 66 multi-term published lines the summed 3-action line reads 1.03x the high
-    // strike column, the first term alone 0.71x). Stamped after the loop, once the total is known.
-    const lineOfMacro = troopLineAt(macroStart);
-    const plainIndexes: number[] = [];
-    for (const instance of instances) {
-      // A clean static instance replaces its own formula; a level-derived dice count
-      // (floor(1 + @actor.level/2)d6) is evaluated at this level to a concrete NdM and swaps the
-      // whole count expression. Anything else (compound sums, @item expressions) is left verbatim.
-      const stat = extractDamageInstance(instance);
-      const extracted = stat
-        ? { ...stat, matchText: stat.formula }
-        : extractLevelDerivedDiceInstance(instance, level);
-      if (!extracted) {
-        if (account && instance.trim()) account.leftover.push(instance.trim());
-        continue;
-      }
-
-      const avgDamage = formulaAverage(extracted.formula);
-      const plainDamage = !extracted.healing && !extracted.persistent;
-      const value: ScalableValue = {
-        type: extracted.healing ? 'healing' : extracted.persistent ? 'persistent' : 'damage',
-        benchmark: extracted.healing
-          ? healingToBenchmark(avgDamage, level)
-          : extracted.persistent
-            ? persistentDamageToBenchmark(avgDamage, level)
-            : damageToBenchmark(avgDamage, level),
-        originalValue: extracted.formula,
-        baseLevel: level,
-        damageType: extracted.healing ? undefined : extracted.damageType
-      };
-
-      templatedMacro = templatedMacro.replace(extracted.matchText, `{${placeholderIndex}}`);
-      processedFormulas.add(extracted.formula);
-      scalableValues.push(value);
-      if (plainDamage) plainIndexes.push(scalableValues.length - 1);
-      account?.values.push(scalableValues.length - 1);
-      placeholderIndex++;
-      matched = true;
-    }
-
-    if (lineOfMacro !== undefined) stampTroopLine(scalableValues, plainIndexes, lineOfMacro, level);
-
-    if (account) {
-      if (!inner.trim()) {
-        account.disposition = 'malformed';
-        account.reason = 'missing-payload';
-      } else if (account.values.length) {
-        account.disposition = 'scaled';
-      } else {
-        account.reason = account.leftover.some((t) => t.includes('@')) ? 'self-scaling' : 'compound-formula';
-      }
-    }
-
-    if (matched) {
-      replacements.push({ start: macroStart, end: macroStart + macro.length, text: templatedMacro });
-    }
-  }
-
-  // Find persistent damage FIRST (before regular damage, so we don't double-match)
-  let persistentMatch;
-  const persistentRegex = new RegExp(PERSISTENT_DAMAGE_PATTERN.source, 'gi');
-  while ((persistentMatch = persistentRegex.exec(description)) !== null) {
-    const formula = persistentMatch[1];
-    const damageType = persistentMatch[2]?.toLowerCase();
-
-    // Validate it's a real damage type
-    const validType = DAMAGE_TYPES.includes(damageType);
-    if (!validType) continue;
-
-    // Mark this formula as processed
-    processedFormulas.add(formula);
-
-    const avgDamage = parseDiceFormulaAverage(formula);
-    const benchmark = persistentDamageToBenchmark(avgDamage, level);
-
-    const value: ScalableValue = {
-      type: 'persistent',
-      benchmark,
-      originalValue: formula,
-      baseLevel: level,
-      damageType: damageType
-    };
-
-    replacements.push({ start: persistentMatch.index, end: persistentMatch.index + formula.length, text: `{${placeholderIndex}}` });
-
-    scalableValues.push(value);
-    placeholderIndex++;
-  }
-
-  // Find regular damage formulas (skip any we already processed as persistent)
-  let damageMatch;
-  const damageRegex = new RegExp(DICE_FORMULA_PATTERN.source, 'gi');
-  const proseLines = new Map<string, { resolved: ResolvedTroopLine; indexes: number[] }>();
-  while ((damageMatch = damageRegex.exec(description)) !== null) {
-    const formula = damageMatch[1];
-    const damageType = damageMatch[2]?.toLowerCase();
-
-    // Skip if we already processed this as persistent damage
-    if (processedFormulas.has(formula)) continue;
-
-    // Validate it's a real damage type or no type specified
-    const validType = !damageType || PROSE_DAMAGE_QUALIFIERS.includes(damageType);
-    if (!validType) continue;
-
-    const avgDamage = parseDiceFormulaAverage(formula);
-    const resolved = troopLineAt(damageMatch.index);
-
-    const value: ScalableValue = {
-      type: 'damage',
-      benchmark: damageToBenchmark(avgDamage, level),
-      originalValue: formula,
-      baseLevel: level,
-      damageType: damageType
-    };
-
-    replacements.push({ start: damageMatch.index, end: damageMatch.index + formula.length, text: `{${placeholderIndex}}` });
-
-    scalableValues.push(value);
-    if (resolved !== undefined) {
-      const key = String(resolved.line);
-      const group = proseLines.get(key) ?? { resolved, indexes: [] };
-      group.indexes.push(scalableValues.length - 1);
-      proseLines.set(key, group);
-    }
-    placeholderIndex++;
-  }
-  // Prose damage carries no macro to group by, so the line itself is the group: every bare formula
-  // sitting under the same glyph is one line, exactly as the comma-separated instances of a macro are.
-  for (const { resolved, indexes } of proseLines.values()) stampTroopLine(scalableValues, indexes, resolved, level);
-
-  // Find PF2e @Check macros. Process these FIRST so we can skip them when scanning plain DC patterns.
-  // The DC may sit in any |segment (@Check[reflex|basic|dc:25|options:area-effect]) and the check
-  // type may be a save, skill, or hyphenated/spaced lore. Only a literal dc:N is scalable; flat
-  // checks, defense:/against: targets and dc:resolve(...) auto-derive their DC and are left alone.
-  const processedCheckPositions = new Set<number>();
-  let checkMatch;
-  const checkRegex = new RegExp(AT_CHECK_MACRO.source, 'gi');
-  while ((checkMatch = checkRegex.exec(description)) !== null) {
-    processedCheckPositions.add(checkMatch.index);
-    const segments = checkMatch[1].split('|').map(s => s.trim());
-    const checkType = segments[0].toLowerCase();
-    const dcSegment = segments.find(s => /^dc:\d+$/.test(s));
-
-    const account: InlineReportEntry | undefined = inlineReport && {
-      kind: 'check', text: checkMatch[0], start: checkMatch.index,
-      disposition: 'skipped', values: [], leftover: [],
-      statistic: checkType,
-      basic: segments.some((s) => s === 'basic' || s === 'basic:true'),
-      ...(dcSegment ? { dc: parseInt(dcSegment.slice(3), 10) } : {})
-    };
-    if (account) inlineReport!.push(account);
-
-    if (checkType === 'flat') {
-      if (account) account.reason = 'flat-check';
-      continue;
-    }
-
-    if (!dcSegment) {
-      // defense:/against:/resolve() — auto-derived, nothing to scale
-      if (account) {
-        const derived = segments.some(
-          (s) => s.startsWith('against:') || s.startsWith('defense:') || /^dc:resolve/.test(s)
-        );
-        if (derived) {
-          account.reason = 'derived-dc';
-        } else {
-          account.disposition = 'malformed';
-          account.reason = 'no-dc';
-        }
-      }
-      continue;
-    }
-    const dcValue = parseInt(dcSegment.slice(3), 10);
-    if (dcValue <= 0) {
-      if (account) account.reason = 'external-dc'; // dc:0 is a sentinel for an externally-supplied DC
-      continue;
-    }
-
-    const value: ScalableValue = {
-      type: 'dc',
-      benchmark: dcToBenchmark(dcValue, level),
-      originalValue: String(dcValue),
-      baseLevel: level,
-      checkType
-    };
-
-    const replacementText = checkMatch[0].replace(`dc:${dcValue}`, `dc:{${placeholderIndex}}`);
-    replacements.push({ start: checkMatch.index, end: checkMatch.index + checkMatch[0].length, text: replacementText });
-
-    scalableValues.push(value);
-    if (account) {
-      account.disposition = 'scaled';
-      account.values.push(scalableValues.length - 1);
-    }
-    placeholderIndex++;
-  }
-
-  // Find all plain DC values (e.g., "DC 25")
-  let dcMatch;
-  const dcRegex = new RegExp(DC_PATTERN.source, 'gi');
-  while ((dcMatch = dcRegex.exec(description)) !== null) {
-    const dcValue = parseInt(dcMatch[1] || dcMatch[2], 10);
-    if (isNaN(dcValue)) continue;
-
-    // Skip if this position was already processed as an @Check
-    // This prevents double-processing of DCs that appear in @Check format
-    const isWithinCheck = Array.from(processedCheckPositions).some(
-      pos => dcMatch!.index >= pos && dcMatch!.index < pos + CHECK_DEDUP_WINDOW
-    );
-    if (isWithinCheck) continue;
-
-    const benchmark = dcToBenchmark(dcValue, level);
-
-    const value: ScalableValue = {
-      type: 'dc',
-      benchmark,
-      originalValue: String(dcValue),
-      baseLevel: level
-    };
-
-    // Replace only the "DC N" / "N DC" clause, leaving any trailing save name. The clause sits at
-    // the match start; its length runs to the end of the digits (DC-first) or of "DC" (digits-first).
-    const rawDigits = dcMatch[1] || dcMatch[2];
-    const clauseLen = dcMatch[1]
-      ? dcMatch[0].indexOf(rawDigits) + rawDigits.length
-      : dcMatch[0].search(/dc/i) + 2;
-    const clauseText = description.slice(dcMatch.index, dcMatch.index + clauseLen);
-    replacements.push({
-      start: dcMatch.index,
-      end: dcMatch.index + clauseLen,
-      text: clauseText.replace(rawDigits, `{${placeholderIndex}}`)
-    });
-
-    scalableValues.push(value);
-    placeholderIndex++;
-  }
-
-  // Find @Template areas, exposing each distance so a GM can retune a burst/emanation/cone without
-  // hand-editing the macro. A troop's second area is the shrunken one it drops to at its segment
-  // threshold — label it by that threshold so two "Burst radius" rows can be told apart.
-  const segmentThreshold = SALVO_MARKER.exec(description);
-  let templateMatch;
-  const templateRegex = new RegExp(AT_TEMPLATE_MACRO.source, 'gi');
-  let sawAreaTemplate = false;
-  while ((templateMatch = templateRegex.exec(description)) !== null) {
-    sawAreaTemplate = true;
-    const segments = templateMatch[1].split('|').map((s) => s.trim());
-    const distanceSegment = segments.find((s) => /^distance:\d+$/.test(s));
-    if (!distanceSegment) continue;
-    const distance = parseInt(distanceSegment.slice('distance:'.length), 10);
-    if (distance <= 0) continue;
-
-    const typeSegment = segments.find((s) => s.startsWith('type:')) ?? segments[0];
-    const areaType = typeSegment.startsWith('type:') ? typeSegment.slice('type:'.length) : typeSegment;
-    const reduced = segmentThreshold !== null && templateMatch.index > segmentThreshold.index;
-
-    const value: ScalableValue = {
-      type: 'distance',
-      benchmark: 0,
-      originalValue: String(distance),
-      baseLevel: level,
-      distanceLabel: reduced
-        ? `${templateDistanceLabel(areaType)} (${segmentThreshold[0].replace(/^reduced to /i, '')})`
-        : templateDistanceLabel(areaType)
-    };
-
-    replacements.push({
-      start: templateMatch.index,
-      end: templateMatch.index + templateMatch[0].length,
-      text: templateMatch[0].replace(distanceSegment, `distance:{${placeholderIndex}}`)
-    });
-
-    scalableValues.push(value);
-    placeholderIndex++;
-  }
-
-  if (sawAreaTemplate) {
-    let rangeMatch;
-    const rangeRegex = new RegExp(AREA_RANGE_PATTERN.source, 'gi');
-    while ((rangeMatch = rangeRegex.exec(description)) !== null) {
-      const range = parseInt(rangeMatch[1], 10);
-      if (range <= 0) continue;
-
-      scalableValues.push({
-        type: 'distance',
-        benchmark: 0,
-        originalValue: String(range),
-        baseLevel: level,
-        distanceLabel: 'Range'
-      });
-
-      replacements.push({
-        start: rangeMatch.index,
-        end: rangeMatch.index + rangeMatch[0].length,
-        text: rangeMatch[0].replace(rangeMatch[1], `{${placeholderIndex}}`)
-      });
-      placeholderIndex++;
-    }
-  }
-
-  // Find valued-condition links: @UUID[…conditionitems.Item.<Slug>]{<Name> <N>}. The numeric value is
-  // exposed as a 'condition' scalable so it can be edited/scaled; only known valued conditions match,
-  // and only the trailing number (not the link target or name) is swapped for the placeholder.
-  let conditionMatch;
-  const conditionRegex = new RegExp(VALUED_CONDITION_LINK.source, 'gi');
-  while ((conditionMatch = conditionRegex.exec(description)) !== null) {
-    const slug = conditionMatch[1];
-    const labelName = conditionMatch[2].trim();
-    const condValue = parseInt(conditionMatch[3], 10);
-    if (!VALUED_CONDITIONS.has(slug.toLowerCase()) || isNaN(condValue)) continue;
-
-    const value: ScalableValue = {
-      type: 'condition',
-      benchmark: 0,
-      originalValue: String(condValue),
-      baseLevel: level,
-      conditionSlug: slug,
-      conditionLabel: labelName
-    };
-
-    const macro = conditionMatch[0];
-    const valueLen = conditionMatch[3].length;
-    replacements.push({
-      start: conditionMatch.index,
-      end: conditionMatch.index + macro.length,
-      text: macro.slice(0, macro.length - 1 - valueLen) + `{${placeholderIndex}}}`
-    });
-
-    scalableValues.push(value);
-    placeholderIndex++;
-  }
-
-  // Apply right-to-left so each splice leaves earlier offsets valid.
-  replacements.sort((a, b) => b.start - a.start);
-  for (const r of replacements) {
-    template = template.slice(0, r.start) + r.text + template.slice(r.end);
-  }
-
-  return { template, scalableValues };
+  const ctx = new ParseContext(description, level, inlineReport);
+  // The order is load-bearing: placeholders number in scan order, and each macro scan claims what
+  // the prose scan after it skips.
+  ctx.forEachMatch(AT_DAMAGE_MACRO, scanDamageMacro);
+  ctx.forEachMatch(PERSISTENT_DAMAGE_PATTERN, scanPersistentDamage);
+  scanProseDamage(ctx);
+  ctx.forEachMatch(AT_CHECK_MACRO, scanCheckMacro);
+  ctx.forEachMatch(DC_PATTERN, scanPlainDc);
+  scanAreaTemplates(ctx);
+  ctx.forEachMatch(VALUED_CONDITION_LINK, scanConditionLink);
+  return ctx.result();
 }
 
 // How much verbatim context a malformed inline's snippet carries.
 const MALFORMED_SNIPPET_LENGTH = 80;
+
+const BRACKET_DEPTH_STEP: Record<string, number> = { '[': 1, ']': -1 };
+
+/** Index of the `]` that closes the bracket at `open`, or -1. */
+function closingBracket(text: string, open: number): number {
+  let depth = 1;
+  for (let i = open + 1; i < text.length; i++) {
+    depth += BRACKET_DEPTH_STEP[text[i]] ?? 0;
+    if (depth === 0) return i;
+  }
+  return -1;
+}
+
+function malformedInline(description: string, token: RegExpExecArray): InlineReportEntry {
+  const at = token.index;
+  const entry: InlineReportEntry = {
+    kind: token[1] === 'Damage' ? 'damage' : 'check',
+    text: description.slice(at, at + MALFORMED_SNIPPET_LENGTH),
+    start: at,
+    disposition: 'malformed',
+    values: [],
+    leftover: [],
+    reason: 'unsupported-syntax'
+  };
+
+  const bracket = at + token[0].length;
+  if (description[bracket] !== '[') {
+    entry.reason = 'missing-payload';
+    return entry;
+  }
+  const close = closingBracket(description, bracket);
+  if (close === -1) entry.reason = 'unclosed-bracket';
+  else if (!description.slice(bracket + 1, close).trim()) entry.reason = 'missing-payload';
+  else entry.text = description.slice(at, close + 1);
+  return entry;
+}
+
+function isAccounted(inlines: InlineReportEntry[], token: RegExpExecArray): boolean {
+  return inlines.some((e) => token.index >= e.start && token.index < e.start + e.text.length);
+}
 
 /**
  * Parse an ability description AND account for every @Damage/@Check inline element it contains —
@@ -523,41 +612,10 @@ export function parseAbilityDescriptionWithReport(description: string, level: nu
   const { template, scalableValues } = parseAbilityDescription(description, level, inlines);
 
   // Anything the macro grammars never matched is broken syntax: diagnose it by hand-scanning the
-  // brackets so the defect is reported rather than silently ignored.
+  // brackets so the defect is reported rather than silently ignored. A malformed entry's snippet
+  // also accounts for the tokens inside it, so each is checked against the entries filed so far.
   for (const token of description.matchAll(/@(Damage|Check)\b/g)) {
-    const at = token.index;
-    if (inlines.some((e) => at >= e.start && at < e.start + e.text.length)) continue;
-
-    const entry: InlineReportEntry = {
-      kind: token[1] === 'Damage' ? 'damage' : 'check',
-      text: description.slice(at, at + MALFORMED_SNIPPET_LENGTH),
-      start: at,
-      disposition: 'malformed',
-      values: [],
-      leftover: [],
-      reason: 'unsupported-syntax'
-    };
-
-    const bracket = at + token[0].length;
-    if (description[bracket] !== '[') {
-      entry.reason = 'missing-payload';
-    } else {
-      let depth = 0;
-      let close = -1;
-      for (let i = bracket + 1; i < description.length; i++) {
-        const c = description[i];
-        if (c === '[') depth++;
-        else if (c === ']') {
-          if (depth === 0) { close = i; break; }
-          depth--;
-        }
-      }
-      if (close === -1) entry.reason = 'unclosed-bracket';
-      else if (!description.slice(bracket + 1, close).trim()) entry.reason = 'missing-payload';
-      else entry.text = description.slice(at, close + 1);
-    }
-
-    inlines.push(entry);
+    if (!isAccounted(inlines, token)) inlines.push(malformedInline(description, token));
   }
 
   inlines.sort((a, b) => a.start - b.start);
