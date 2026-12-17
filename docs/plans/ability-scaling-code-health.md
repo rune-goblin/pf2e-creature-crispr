@@ -210,6 +210,7 @@ final scores, then retire the goal once the next cloud analysis confirms them.
 | Wave | File | Score | Notes |
 |---|---|---|---|
 | baseline | `abilityScaling.ts` | 3.04 | 77 functions; `parseAbilityDescription` cc 68 |
+| W0 | `tests/abilityScaling.golden.test.ts` | 8.92 | Dev tool, outside the target; residual cc 9 ×2 and primitive obsession |
 
 ## Non-goals
 

@@ -17,6 +17,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
+    "test:golden": "GOLDEN_MODE=check vitest run src/creature-builder/tests/abilityScaling.golden.test.ts",
+    "test:golden:record": "GOLDEN_MODE=record vitest run src/creature-builder/tests/abilityScaling.golden.test.ts",
     "test:e2e": "npm run build && playwright test",
     "test:e2e:run": "playwright test",
     "test:e2e:setup": "node scripts/setup-test-foundry.ts",

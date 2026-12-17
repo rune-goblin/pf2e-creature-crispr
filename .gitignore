@@ -17,6 +17,9 @@ _pf2e-source
 _foundry-data
 _foundry-modules
 
+# Golden ability-scaling recording (local, written by `npm run test:golden:record`)
+test/golden/
+
 # Playwright e2e harness (all generated locally)
 test/foundry-data/
 test-results/
