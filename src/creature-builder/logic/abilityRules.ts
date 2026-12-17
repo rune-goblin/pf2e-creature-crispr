@@ -1,4 +1,6 @@
 import type { ScalableValue } from './models';
+import { parseDiceComponents } from './abilityBenchmarks';
+import { getEffectiveValue } from './abilityRendering';
 
 // ============================================================================
 // FAST HEALING / REGENERATION RULE-ELEMENT HELPERS
@@ -16,7 +18,7 @@ export interface FastHealingRuleData {
   [extra: string]: unknown;
 }
 
-export type RuleLike = Record<string, unknown>;
+type RuleLike = Record<string, unknown>;
 
 /**
  * Find the FastHealing rule in an item's `system.rules` and return its kind, numeric value, and
@@ -69,7 +71,7 @@ export function setFastHealingRuleValue(
   return list;
 }
 
-export function literalDamageDice(rule: RuleLike | undefined): string | null {
+function literalDamageDice(rule: RuleLike | undefined): string | null {
   if (!rule || rule.key !== 'DamageDice') return null;
   const count = typeof rule.diceNumber === 'string' && /^\d+$/.test(rule.diceNumber)
     ? parseInt(rule.diceNumber, 10)
@@ -102,6 +104,36 @@ export function linkDamageDiceRules(
     if (sv) sv.damageDiceRules = [...(sv.damageDiceRules ?? []), index];
   });
   return values;
+}
+
+/**
+ * Return a copy of `rules` with every linked DamageDice rule carrying its value's dice at `level`,
+ * or null when nothing changes. A value whose effective formula carries a flat bonus has no
+ * DamageDice equivalent and leaves its rules alone.
+ */
+export function applyDamageDiceRules(
+  rules: readonly RuleLike[] | undefined,
+  scalableValues: readonly ScalableValue[],
+  level: number
+): RuleLike[] | null {
+  if (!Array.isArray(rules)) return null;
+  const list = rules.map((r) => ({ ...r }));
+  let changed = false;
+  for (const sv of scalableValues) {
+    if (!sv.damageDiceRules?.length) continue;
+    const dice = parseDiceComponents(getEffectiveValue(sv, level));
+    if (!dice || dice.bonus !== 0) continue;
+    const dieSize = `d${dice.die}`;
+    for (const index of sv.damageDiceRules) {
+      const rule = list[index];
+      if (!literalDamageDice(rule)) continue;
+      if (Number(rule.diceNumber) === dice.count && rule.dieSize === dieSize) continue;
+      rule.diceNumber = dice.count;
+      rule.dieSize = dieSize;
+      changed = true;
+    }
+  }
+  return changed ? list : null;
 }
 
 /**

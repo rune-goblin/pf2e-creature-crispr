@@ -191,6 +191,10 @@ Bring each function from the baseline Complex Method list that is still above cc
 `scaleProportionally`, `applyDamageDiceRules`, `getTierInfo`, `getDisplayBenchmark`,
 `troopAttackLineResolver`. Encapsulate the three complex conditionals as named predicates.
 
+Two doc comments came across misplaced from the original; fix them while rewriting their functions:
+the docblock above `TROOP_TARGET_TIER` in `abilityTiers.ts` describes `getTierInfo`, and the one
+above `ResolvedTroopLine` in `troopLines.ts` describes `troopAttackLineResolver`.
+
 **Done when:** verification is green, the golden diff is empty, and no function in the new modules
 exceeds cc 9.
 
@@ -202,6 +206,12 @@ Run `code_health_review` on every module. Fix what remains below 9.5, guided by 
 duplication first, then primitive obsession (domain types such as `CreatureLevel` and
 `BenchmarkScalar` where they remove real ambiguity). Update the CodeScene goal comment with the
 final scores, then retire the goal once the next cloud analysis confirms them.
+
+Known leftovers from W1–W2 review: the `FAST HEALING / REGENERATION RULE-ELEMENT HELPERS` banner in
+`abilityRules.ts` now also heads DamageDice code, and the "DAMAGE TYPES" banner in
+`levelExpression.ts` heads the damage-instance helpers. If `abilityRules.ts` stays below 9.5, split
+`literalDamageDice`, `linkDamageDiceRules` and `applyDamageDiceRules` into `damageDiceRules.ts`, which
+makes the Fast Healing helpers a leaf again; log that module as a decision.
 
 **Done when:** every module scores ≥ 9.5, or Mark accepts a documented shortfall.
 
@@ -216,6 +226,12 @@ final scores, then retire the goal once the next cloud analysis confirms them.
 | W1 | `levelExpression.ts` | 7.22 | `parsePrimary` cc 17, `applyFn` 14, `tokenizeLevelExpr` 13; duplication; W4 targets |
 | W1 | `abilityRules.ts` | 9.38 | `literalDamageDice` cc 10 and its complex conditional; W4 targets |
 | W1 | `abilityScaling.ts` | 4.37 | Still holds the tiers, parser, rendering, troop lines and `applyDamageDiceRules` |
+| W2 | `abilityTiers.ts` | 7.59 | `scaleProportionally` cc 17, `getTierInfo` and `getDisplayBenchmark` 10; complex conditionals in `scalesWithLevel` and `scaleProportionally`; W4 targets |
+| W2 | `troopLines.ts` | 8.95 | `troopAttackLineResolver` cc 10, depth 4; W4 targets |
+| W2 | `abilityRendering.ts` | 8.54 | `getEffectiveValue` cc 9; complex conditional in `getAbilityDescription`; primitive obsession |
+| W2 | `abilityDescriptionParser.ts` | 6.65 | `parseAbilityDescription` cc 68, 288 LoC; `parseAbilityDescriptionWithReport` depth 5; W3 targets |
+| W2 | `abilityRules.ts` | 9.21 | Gained `applyDamageDiceRules` |
+| W2 | `abilityScaling.ts` | — | Re-exports only. `code_health_review` returns zero findings and `score: null`; `code_health_score` answers "Could not determine" for a function-free file. Taken as meeting W2's "scores 10" |
 
 ## Non-goals
 

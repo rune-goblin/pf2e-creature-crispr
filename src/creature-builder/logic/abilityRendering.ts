@@ -1,0 +1,192 @@
+import type { SpecialAbility, ScalableValue } from './models';
+import { dcByLevel } from './abilityBenchmarkTables';
+import { scaleDamage, scaleDC, scaleHealing, scalePersistentDamage } from './abilityBenchmarks';
+import { cleanTierFormula, hasOverride, scaleProportionally, scalesWithLevel } from './abilityTiers';
+import {
+  AT_CHECK_MACRO,
+  AT_DAMAGE_MACRO,
+  AT_TEMPLATE_MACRO,
+  parseAbilityDescription
+} from './abilityDescriptionParser';
+
+// A whole @UUID content link with its {label} (tolerating one nested {placeholder}). Used to keep a
+// condition's value placeholder a plain value — wrapping it in the inline <span> would break the link.
+const AT_UUID_LABEL = /@UUID\[[^\]]+\]\{(?:[^{}]|\{[^}]*\})*\}/gi;
+
+// There's no PF2e benchmark for condition values; the level-appropriate *guidance* (shown, never
+// applied) nudges by 1 roughly every this-many levels from the base — a coarse, honest hint.
+const CONDITION_LEVELS_PER_STEP = 5;
+
+/**
+ * The level-appropriate value a flat field *would* take if tied to level — shown as guidance beside
+ * conditions and skill-check DCs (which stay flat). Conditions shift ±1 per CONDITION_LEVELS_PER_STEP
+ * levels from base; a skill DC reports the Level-Based DCs table value for the level (the standard
+ * task DC GMs recognise). For values that already scale this is just their recommendation.
+ */
+export function getLevelGuidance(sv: ScalableValue, level: number): string {
+  if (sv.type === 'distance') return sv.originalValue;
+  if (sv.type === 'condition') {
+    const original = parseInt(sv.originalValue, 10) || 1;
+    if (sv.baseLevel === undefined) return String(original);
+    const step = Math.round((level - sv.baseLevel) / CONDITION_LEVELS_PER_STEP);
+    return String(Math.max(1, original + step));
+  }
+  if (sv.type === 'dc' && !scalesWithLevel(sv)) return String(dcByLevel(level));
+  return getScaledRecommendation(sv, level);
+}
+
+/**
+ * Compute the "scaled recommendation" for a scalable value at a given level —
+ * i.e. what the value should be if the user has not customised it. This is what
+ * the Reset button returns to, and what the UI surfaces as a hint.
+ *
+ * - At `baseLevel`: returns the literal `originalValue` (preserves exact import identity).
+ * - Away from `baseLevel`: uses `scaleProportionally` so the value trends smoothly up
+ *   or down with level, preserving the original die shape and matching an interpolated
+ *   target average. This replaces the previous tier-snap behaviour, which could
+ *   produce regressions like `1d10` (avg 5.5) at level 7 → `1d8` (avg 4.5) at level 8.
+ */
+export function getScaledRecommendation(sv: ScalableValue, level: number): string {
+  if (sv.baseLevel !== undefined && sv.baseLevel === level) {
+    return sv.originalValue;
+  }
+  return scaleProportionally(sv, level);
+}
+
+/**
+ * Compute the effective display value (dice formula or integer string) for a scalable value.
+ *
+ * This is the single source of truth for "what value should be shown / persisted right now?"
+ * Both the HTML description renderer and the editor stepper read through this so they can't
+ * drift apart.
+ *
+ * Precedence:
+ *   1. `customValue` — absolute override, used verbatim, does not auto-scale with level
+ *   2. `override`    — tier-based override (benchmark scalar), scales with level
+ *   3. scaled recommendation — baseLevel-aware fallback to originalValue or benchmark-scaled
+ */
+export function getEffectiveValue(sv: ScalableValue, level: number): string {
+  if (sv.customValue !== undefined && sv.customValue.length > 0) {
+    return sv.customValue;
+  }
+  if (sv.override !== undefined) {
+    // Damage/persistent resolve to the same clean NdM the recommendation shows for that tier, so
+    // selecting a benchmark sets clean dice rather than the strike table's mixed-dice formula.
+    if (sv.type === 'damage' || sv.type === 'persistent') {
+      return cleanTierFormula(sv, level, sv.override)
+        ?? (sv.type === 'damage' ? scaleDamage(sv.override, level) : scalePersistentDamage(sv.override, level));
+    }
+    if (sv.type === 'healing') return String(scaleHealing(sv.override, level, sv.healingKind));
+    if (sv.type === 'dc') return String(scaleDC(sv.override, level));
+    // condition: no tier override — fall through to the recommendation
+  }
+  return getScaledRecommendation(sv, level);
+}
+
+/**
+ * Render an ability description with scaled values for a given level
+ */
+export function renderAbilityDescription(
+  template: string,
+  scalableValues: ScalableValue[],
+  level: number
+): string {
+  let result = template;
+
+  for (let i = 0; i < scalableValues.length; i++) {
+    const scaledValue = getEffectiveValue(scalableValues[i], level);
+    result = result.replace(`{${i}}`, scaledValue);
+  }
+
+  return result;
+}
+
+/**
+ * Render an ability description as HTML with each scalable value wrapped in a
+ * `<span class="scalable-inline" data-scalable-index="N">…</span>` tag so the
+ * editor UI can visually tag and cross-highlight values with the stepper inputs
+ * rendered alongside the description.
+ *
+ * `activeIndex`, if provided, marks the corresponding span with `scalable-inline--active`.
+ * Spans with an override-distinct benchmark are marked with `scalable-inline--overridden`.
+ */
+export function renderAbilityDescriptionHtml(
+  template: string,
+  scalableValues: ScalableValue[],
+  level: number,
+  activeIndex?: number
+): string {
+  // A placeholder inside an @Check/@Damage/@Template macro must stay a plain value: wrapping it in
+  // the inline <span> corrupts the macro's brackets, so Foundry can't enrich it and the raw
+  // "@Check[…]" text leaks into the rendered description. Only free-text placeholders get the
+  // cross-highlightable tag; in-macro values stay editable via the stepper list instead.
+  const macroRanges: Array<[number, number]> = [];
+  for (const pattern of [AT_CHECK_MACRO, AT_DAMAGE_MACRO, AT_TEMPLATE_MACRO, AT_UUID_LABEL]) {
+    const re = new RegExp(pattern.source, pattern.flags);
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(template)) !== null) macroRanges.push([m.index, m.index + m[0].length]);
+  }
+  const insideMacro = (offset: number): boolean =>
+    macroRanges.some(([start, end]) => offset >= start && offset < end);
+
+  return template.replace(/\{(\d+)\}/g, (match, digits: string, offset: number) => {
+    const i = Number(digits);
+    const sv = scalableValues[i];
+    if (!sv) return match;
+    const scaledValue = getEffectiveValue(sv, level);
+    if (insideMacro(offset)) return scaledValue;
+    const classes = [
+      'scalable-inline',
+      hasOverride(sv) ? 'scalable-inline--overridden' : '',
+      activeIndex === i ? 'scalable-inline--active' : ''
+    ].filter(Boolean).join(' ');
+    return `<span class="${classes}" data-scalable-index="${i}">${scaledValue}</span>`;
+  });
+}
+
+/**
+ * Process a special ability to add scaling support
+ * Call this when importing a creature to enable level scaling
+ */
+export function processAbilityForScaling(
+  ability: SpecialAbility,
+  level: number
+): SpecialAbility {
+  const { template, scalableValues } = parseAbilityDescription(ability.description, level);
+
+  // Only add scaling data if we found scalable values
+  if (scalableValues.length === 0) {
+    return ability;
+  }
+
+  return {
+    ...ability,
+    descriptionTemplate: template,
+    scalableValues
+  };
+}
+
+/**
+ * Get the rendered description for an ability at a given level
+ * If the ability has scaling data, renders with scaled values
+ * Otherwise returns the original description
+ */
+export function getAbilityDescription(ability: SpecialAbility, level: number): string {
+  const template = ability.customDescriptionTemplate ?? ability.descriptionTemplate;
+  if (template && ability.scalableValues && ability.scalableValues.length > 0) {
+    return renderAbilityDescription(template, ability.scalableValues, level);
+  }
+  // No placeholders, but the user may have provided a freeform override text.
+  if (ability.customDescriptionTemplate) return ability.customDescriptionTemplate;
+  return ability.description;
+}
+
+/**
+ * Process all abilities on a creature for scaling
+ */
+export function processAbilitiesForScaling(
+  abilities: SpecialAbility[],
+  level: number
+): SpecialAbility[] {
+  return abilities.map(ability => processAbilityForScaling(ability, level));
+}
