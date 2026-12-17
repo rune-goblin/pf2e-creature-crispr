@@ -90,14 +90,30 @@ describe('state the parser scans share', () => {
   });
 
   it('scales a step counted in heads, feet, squadmates or dice', () => {
-    for (const html of [
-      '<p>It deals an additional 1d6 damage for every head it has beyond the first.</p>',
-      '<p>The target takes 1d6 bludgeoning damage per 5 feet of prevented movement.</p>',
-      '<p>plus an additional 2d6 bludgeoning and 2d6 sonic damage for every squadmate</p>',
-      '<p>You deal an additional 1d4 spirit damage per damage die of the staff.</p>'
-    ]) {
-      expect(originals(html)).toHaveLength(1);
+    for (const [html, count] of [
+      ['<p>It deals an additional 1d6 damage for every head it has beyond the first.</p>', 1],
+      ['<p>The target takes 1d6 bludgeoning damage per 5 feet of prevented movement.</p>', 1],
+      ['<p>plus an additional 2d6 bludgeoning and 2d6 sonic damage for every squadmate</p>', 2],
+      ['<p>You deal an additional 1d4 spirit damage per damage die of the staff.</p>', 1]
+    ] as const) {
+      expect(originals(html)).toHaveLength(count);
     }
+  });
+
+  it('reads every formula of a list that shares one "damage"', () => {
+    const html = '<p>It takes 2d6 bludgeoning, 1d8 fire and 2d6 sonic damage.</p>';
+    expect(originals(html)).toEqual(['damage:2d6', 'damage:1d8', 'damage:2d6']);
+    expect(parse(html).template).toBe('<p>It takes {0} bludgeoning, {1} fire and {2} sonic damage.</p>');
+  });
+
+  it('leaves a listed formula as written when the list counts per level or sits in an increase', () => {
+    expect(originals('<p>It deals 1d6 fire and 1d6 cold damage per level.</p>')).toEqual([]);
+    expect(originals('<p>The damage increases by 1d4 spirit and 1d4 sonic damage.</p>')).toEqual([]);
+  });
+
+  it('reads no listed formula whose word is no damage type', () => {
+    expect(originals('<p>It deals 2d6 damage and 1d6 fire damage.</p>')).toEqual(['damage:2d6', 'damage:1d6']);
+    expect(originals('<p>It heals 2d6 Hit Points and 1d6 fire damage.</p>')).toEqual(['damage:1d6']);
   });
 
   it('reads no value from the formulas of an "increases by" clause', () => {

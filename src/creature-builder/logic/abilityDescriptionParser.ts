@@ -31,6 +31,16 @@ const PROSE_DAMAGE_QUALIFIERS = [...DAMAGE_TYPES, 'precision'];
 // Matches dice formulas like "2d6", "1d8+4", "3d10-2", "2d6+5 fire"
 const DICE_FORMULA_PATTERN = /(\d+d\d+(?:[+-]\d+)?)\s*(?:points?\s+of\s+)?(\w+)?\s*damage/gi;
 
+const LIST_SEPARATOR = String.raw`(?:\s*,\s*(?:(?:and|or|plus)\s+)?|\s+(?:and|or|plus)\s+)`;
+const PROSE_FORMULA = String.raw`\d+d\d+(?:[+-]\d+)?`;
+
+// A typed formula listed before one that ends in "damage" shares that word: the 2d6 of "2d6
+// bludgeoning and 2d6 sonic damage". Group 3 holds the rest of the list, so a rate after it is read.
+const LISTED_FORMULA_PATTERN = new RegExp(
+  String.raw`(${PROSE_FORMULA})\s+(\w+)(?=((?:${LIST_SEPARATOR}${PROSE_FORMULA}\s+\w+)*${LIST_SEPARATOR}${PROSE_FORMULA}\s+(?:\w+\s+)?damage))`,
+  'gi'
+);
+
 // Matches persistent damage like "1d6 persistent fire damage", "2d6 persistent poison"
 const PERSISTENT_DAMAGE_PATTERN = /(\d+d\d+(?:[+-]\d+)?)\s+persistent\s+(\w+)(?:\s+damage)?/gi;
 
@@ -437,7 +447,8 @@ function joinTroopLine(lines: TroopLineGroups, resolved: ResolvedTroopLine, inde
 // the text builds in. Scaling it again would compound, so the formula stays as written.
 function statesStep(ctx: ParseContext, match: RegExpExecArray): boolean {
   const { start, end } = spanOf(match);
-  return statesRate(ctx.description.slice(end)) || continuesIncrement(ctx.description.slice(0, start));
+  const clauseEnd = end + (match[3]?.length ?? 0);
+  return statesRate(ctx.description.slice(clauseEnd)) || continuesIncrement(ctx.description.slice(0, start));
 }
 
 function scanProseFormula(ctx: ParseContext, lines: TroopLineGroups, match: RegExpExecArray): void {
@@ -453,7 +464,9 @@ function scanProseFormula(ctx: ParseContext, lines: TroopLineGroups, match: RegE
 
 function scanProseDamage(ctx: ParseContext): void {
   const lines: TroopLineGroups = new Map();
-  for (const match of ctx.matches(DICE_FORMULA_PATTERN)) scanProseFormula(ctx, lines, match);
+  const found = [...ctx.matches(DICE_FORMULA_PATTERN), ...ctx.matches(LISTED_FORMULA_PATTERN)];
+  found.sort((a, b) => a.index - b.index);
+  for (const match of found) scanProseFormula(ctx, lines, match);
   // Prose damage carries no macro to group by, so the line itself is the group: every bare formula
   // sitting under the same glyph is one line, exactly as the comma-separated instances of a macro are.
   for (const { resolved, indexes } of lines.values()) ctx.stampLine(indexes, resolved);

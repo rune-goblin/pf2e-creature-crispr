@@ -8,12 +8,13 @@ const RATE_PHRASE = String.raw`(?:per|for\s+(?:each|every))\s+(?:every\s+)?(?:\w
 // in a label, "1d4 mental damage [to the target] per rank" in prose.
 const RATE_AFTER = new RegExp(String.raw`^(?:\s+[a-z']+){0,3}?\s+${RATE_PHRASE}`, 'i');
 
-const DAMAGE_TERM = String.raw`\d+d\d+(?:[+-]\d+)?(?:\s+[a-z]+){0,3}?\s+damage`;
+// "damage" is optional so a listed term ("1d4 spirit and 1d4 sonic damage") counts as one.
+const DAMAGE_TERM = String.raw`\d+d\d+(?:[+-]\d+)?(?:\s+[a-z]+){0,3}?(?:\s+damage)?`;
 
 // "increases by", then any damage terms the increment already lists: both formulas of "increases by
 // 1d4 spirit damage and 1d4 sonic damage" are steps.
 const INCREMENT_BEFORE = new RegExp(
-  String.raw`\bincreases?\b[^.;]*?\bby\s+(?:${DAMAGE_TERM}(?:\s*,)?\s+(?:(?:and|plus)\s+)?)*$`,
+  String.raw`\bincreases?\b[^.;]*?\bby\s+(?:${DAMAGE_TERM}(?:\s*,)?\s+(?:(?:and|or|plus)\s+)?)*$`,
   'i'
 );
 
