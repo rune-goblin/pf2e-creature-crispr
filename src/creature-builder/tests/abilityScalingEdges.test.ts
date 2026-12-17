@@ -69,6 +69,13 @@ describe('evalLevelExpression grammar edges', () => {
   it('returns null when the level itself is not finite', () => {
     expect(evalLevelExpression('@actor.level', NaN)).toBeNull();
   });
+
+  it.each(['constructor(3)+1', 'constructor(3)', 'constructor(1, 2)'])(
+    'reads the Object.prototype name in %j as an unknown function',
+    (expr) => {
+      expect(evalLevelExpression(expr, 3)).toBeNull();
+    }
+  );
 });
 
 describe('evalLevelExpression with a key added to Object.prototype', () => {

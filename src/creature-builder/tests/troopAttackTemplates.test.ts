@@ -273,6 +273,17 @@ describe('secondary damage components', () => {
     // The author's split survives: the rider stays a rider, it does not swallow the line.
     expect(line3[0].troopLineShare!).toBeGreaterThan(line3[1].troopLineShare!);
   });
+
+  it.each([-1, 3, 24])('counts a flat term toward its line at level %d', (level) => {
+    const html = '<p><span class="action-glyph">1</span> to <span class="action-glyph">3</span></p>'
+      + '<p><span class="action-glyph">1</span> @Damage[1d6[slashing],1[cold]]</p>';
+    const [dice, flat] = parseAbilityDescription(html, level).scalableValues;
+    expect(dice.troopLineShare).toBeCloseTo(3.5 / 4.5, 6);
+    expect(flat.troopLineShare).toBeCloseTo(1 / 4.5, 6);
+    const lineBenchmark = damageToBenchmark(4.5, level, troopLineFactor(1));
+    expect(dice.benchmark).toBeCloseTo(lineBenchmark, 6);
+    expect(flat.benchmark).toBeCloseTo(lineBenchmark, 6);
+  });
 });
 
 describe('backfilling troops saved before troop lines existed', () => {

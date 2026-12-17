@@ -62,9 +62,10 @@ const AREA_RANGE_PATTERN = /within\s+(\d+)\s*(?:-|\s)?f(?:ee|oo)t/gi;
 
 /** How a @Template's area type reads in the editable-values list. */
 function templateDistanceLabel(templateType: string): string {
-  const type = templateType.toLowerCase();
-  if (type === 'cone' || type === 'line') return `${type[0].toUpperCase()}${type.slice(1)} length`;
-  return `${type[0].toUpperCase()}${type.slice(1)} radius`;
+  // PF2e rejects a template with no type; its distance still reads as a generic area's.
+  const type = templateType.toLowerCase() || 'area';
+  const dimension = type === 'cone' || type === 'line' ? 'length' : 'radius';
+  return `${type[0].toUpperCase()}${type.slice(1)} ${dimension}`;
 }
 
 // PF2e conditions that carry a numeric value (the only ones worth exposing/scaling).
@@ -123,9 +124,12 @@ export interface ParsedAbilityReport extends ParsedAbility {
   inlines: InlineReportEntry[];
 }
 
-interface Replacement {
+interface Span {
   start: number;
   end: number;
+}
+
+interface Replacement extends Span {
   text: string;
 }
 
@@ -144,9 +148,14 @@ class ParseContext {
   // Each entry replaces description[start, end) with `text`. Offsets keep a fragment that repeats
   // elsewhere in the prose from being substituted at the wrong occurrence.
   private readonly replacements: Replacement[] = [];
-  // What the macro scans read, for the prose scans after them to skip: the formulas of @Damage
-  // macros and persistent clauses, and where each @Check starts.
-  private readonly claimed = { formulas: new Set<string>(), checkStarts: new Set<number>() };
+  // What the earlier scans read, for the prose scans after them to skip. An @Damage macro claims
+  // its formulas by text because its {label} restates them. A persistent clause claims only its own
+  // span, so prose that repeats its formula as direct damage still scales. Each @Check claims its start.
+  private readonly claimed = {
+    formulas: new Set<string>(),
+    spans: [] as Span[],
+    checkStarts: new Set<number>()
+  };
 
   constructor(description: string, level: number, inlineReport?: InlineReportEntry[]) {
     this.description = description;
@@ -186,8 +195,14 @@ class ParseContext {
     this.claimed.formulas.add(formula);
   }
 
-  isClaimedFormula(formula: string): boolean {
-    return this.claimed.formulas.has(formula);
+  claimSpan(match: RegExpExecArray): void {
+    this.claimed.spans.push({ start: match.index, end: match.index + match[0].length });
+  }
+
+  /** Whether a prose damage match restates a value an earlier scan read. Group 1 holds its formula. */
+  isClaimedDamage(match: RegExpExecArray): boolean {
+    const at = match.index;
+    return this.claimed.formulas.has(match[1]) || this.claimed.spans.some((s) => at >= s.start && at < s.end);
   }
 
   claimCheck(match: RegExpExecArray): void {
@@ -337,10 +352,10 @@ function recordProseFormula(ctx: ParseContext, match: RegExpExecArray, kind: Dam
   return ctx.record(damageValue(ctx, kind, { formula, damageType: match[2]?.toLowerCase() }));
 }
 
-// Runs before the plain prose scan, which skips every formula claimed here.
+// Runs before the plain prose scan, which skips any formula inside a clause claimed here.
 function scanPersistentDamage(ctx: ParseContext, match: RegExpExecArray): void {
   if (!DAMAGE_TYPES.includes(match[2]?.toLowerCase())) return;
-  ctx.claimFormula(match[1]);
+  ctx.claimSpan(match);
   recordProseFormula(ctx, match, 'persistent');
 }
 
@@ -360,7 +375,7 @@ function joinTroopLine(lines: TroopLineGroups, resolved: ResolvedTroopLine, inde
 
 function scanProseFormula(ctx: ParseContext, lines: TroopLineGroups, match: RegExpExecArray): void {
   const damageType = match[2]?.toLowerCase();
-  if (ctx.isClaimedFormula(match[1])) return;
+  if (ctx.isClaimedDamage(match)) return;
   if (damageType && !PROSE_DAMAGE_QUALIFIERS.includes(damageType)) return;
 
   const index = recordProseFormula(ctx, match, 'damage');
@@ -463,9 +478,11 @@ function scanPlainDc(ctx: ParseContext, match: RegExpExecArray): void {
   ctx.record(dcValue(ctx, dc));
 }
 
+// As PF2e reads it: a `type:` segment, else a first segment with no key of its own.
 function templateAreaType(segments: string[]): string {
-  const typeSegment = segments.find((s) => s.startsWith('type:')) ?? segments[0];
-  return typeSegment.startsWith('type:') ? typeSegment.slice('type:'.length) : typeSegment;
+  const typeSegment = segments.find((s) => s.startsWith('type:'));
+  if (typeSegment !== undefined) return typeSegment.slice('type:'.length);
+  return segments[0].includes(':') ? '' : segments[0];
 }
 
 // A troop's second area is the shrunken one it drops to at its segment threshold — label it by

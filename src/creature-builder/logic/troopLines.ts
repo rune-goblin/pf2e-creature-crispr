@@ -1,6 +1,7 @@
 import type { ScalableValue } from './models';
 import { troopLineFactor, type TroopAttackLine } from './troopBenchmarks';
-import { damageToBenchmark, parseDiceFormulaAverage } from './abilityBenchmarks';
+import { damageToBenchmark } from './abilityBenchmarks';
+import { formulaAverage } from './levelExpression';
 
 // Published troop attacks in the two grammars the sweep/volley generators emit.
 // Sweep: a "1 to N" glyph header (N = 3, or 2 for slowed troops like shamblers), then one
@@ -43,7 +44,7 @@ export function stampTroopLine(
   level: number
 ): void {
   if (!indexes.length) return;
-  const averages = indexes.map((i) => parseDiceFormulaAverage(scalableValues[i].originalValue));
+  const averages = indexes.map((i) => formulaAverage(scalableValues[i].originalValue));
   const total = averages.reduce((sum, a) => sum + a, 0);
   if (total <= 0) return;
 

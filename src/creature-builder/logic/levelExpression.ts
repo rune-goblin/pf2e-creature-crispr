@@ -230,7 +230,8 @@ function parseGroup(cur: ExprCursor): number {
 }
 
 function applyLevelFn(name: string, args: number[]): number {
-  const family = FN_FAMILIES.find((f) => name in f.fns);
+  // Own keys only, so an Object.prototype name such as `constructor` reads as an unknown function.
+  const family = FN_FAMILIES.find((f) => Object.hasOwn(f.fns, name));
   if (!family?.accepts(args.length)) throw PARSE_FAIL;
   return family.fns[name](...args);
 }

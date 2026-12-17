@@ -32,12 +32,18 @@ describe('state the parser scans share', () => {
     expect(parse(html).template).toBe('<p>@Damage[{0}[fire]]{2d6 fire damage} and {1} cold damage</p>');
   });
 
-  it('leaves prose repeating a persistent clause\'s formula unscaled', () => {
+  it('scales prose that repeats a persistent clause\'s formula as direct damage', () => {
     const html = '<p>1d6 persistent bleed damage, then 1d6 slashing damage and 2d4 slashing damage</p>';
-    expect(originals(html)).toEqual(['persistent:1d6', 'damage:2d4']);
+    expect(originals(html)).toEqual(['persistent:1d6', 'damage:1d6', 'damage:2d4']);
     expect(parse(html).template).toBe(
-      '<p>{0} persistent bleed damage, then 1d6 slashing damage and {1} slashing damage</p>'
+      '<p>{0} persistent bleed damage, then {1} slashing damage and {2} slashing damage</p>'
     );
+  });
+
+  it('scales direct damage written before a persistent clause with the same formula', () => {
+    const html = '<p>3d4 poison damage, 3d4 persistent poison damage</p>';
+    expect(originals(html)).toEqual(['persistent:3d4', 'damage:3d4']);
+    expect(parse(html).template).toBe('<p>{1} poison damage, {0} persistent poison damage</p>');
   });
 
   it('reads a plain DC in the window after an @Check as that check\'s DC', () => {
@@ -56,4 +62,15 @@ describe('state the parser scans share', () => {
       expect.objectContaining({ kind: 'damage', reason: 'missing-payload', text: '@Damage then @Check</p>' })
     ]);
   });
+});
+
+describe('@Template distance labels', () => {
+  it.each(['@Template[type:|distance:10]', '@Template[|distance:10]', '@Template[distance:10]'])(
+    'labels the distance of %s, which names no area type, as an area radius',
+    (macro) => {
+      const { template, scalableValues } = parse(`<p>${macro}</p>`);
+      expect(scalableValues.map((v) => v.distanceLabel)).toEqual(['Area radius']);
+      expect(template).toBe(`<p>${macro.replace('distance:10', 'distance:{0}')}</p>`);
+    }
+  );
 });

@@ -260,27 +260,34 @@ makes the Fast Healing helpers a leaf again; log that module as a decision.
 
 ## Follow-ups found during the refactor (outside this plan)
 
-Pre-existing behaviour that the golden diff now pins; each needs Mark's call and a re-record.
+Accepted behaviour differences:
 
 - `evalLevelExpression` (W4) uses more stack per nesting level, so it overflows sooner. On a cold
   first call it now handles about 1,128 nested parens (2,598 before) and 3,118 unary signs (7,795
   before); deeper inputs throw the same `RangeError` the old code threw past its own limit. The
-  deepest corpus `@Damage` nesting is 7. Recorded as an exception to decision 1, **pending Mark's
-  approval**. A sign-folding loop would restore the unary limit for about +2 cc.
-- `constructor(3)+1` evaluates to 4 in `evalLevelExpression`: `FN_FAMILIES` lookups follow the
-  prototype chain, as the old branch chain did.
+  deepest corpus `@Damage` nesting is 7. **Approved by Mark (2026-12-17)** as an exception to
+  decision 1.
 - Under `Object.prototype` pollution of `token` (W5), the old tokenizer read the polluted value for
   whitespace lexemes and returned wrong results; the new one reads own keys only and evaluates
   correctly. Accepted: no plain-data input reaches the difference.
 
-- Beiran Frosthunt "Icy Japes" (`lost-omens-bestiary/shining-kingdoms`) parses to a damage value with
-  `benchmark: NaN` at every level.
-- The persistent-damage claim is keyed by formula text, so prose that repeats a persistent clause's
-  formula stays unscaled ("3d4 poison damage, 3d4 persistent poison damage": the direct 3d4 never
-  scales). 12 of 50,984 distinct corpus descriptions. Pinned by a characterization test in
-  `abilityDescriptionParser.test.ts`.
-- `@Template[type:|distance:10]` and `@Template[|distance:10]` throw a `TypeError` in
-  `templateDistanceLabel`.
+Fixed after W5 with Mark's approval (2026-12-17), followed by a golden re-record:
+
+- `constructor(3)+1` evaluated to 4; function names now resolve on own keys only.
+- Beiran Frosthunt "Icy Japes" gave `benchmark: NaN`: `stampTroopLine` averaged a flat term as 0.
+  Troop lines now average with `formulaAverage`; flat-only salvo lines (Pistol Salvo, Kestros
+  Volley) now carry their `troopLine` tag.
+- The persistent-damage claim keyed on formula text left prose repeating that formula unscaled (12
+  descriptions, e.g. blight bomb). A persistent clause now claims only its own span.
+- An empty or missing `@Template` type threw; it now labels as "Area radius".
+
+Still open, for Mark:
+
+- `@Damage` macros still claim their formulas by text, so prose anywhere that repeats a macro's
+  formula stays unscaled. Moving to span claims changes 122 more descriptions (104 gain prose
+  values, 4 lose a label value, 14 renumber).
+- A literal `0` term on a multi-term troop line (`@Damage[1d6[slashing],0[cold]]`) still gives a
+  NaN benchmark through the zero-width interval in `damageToBenchmark`. No corpus instance.
 
 ## House rules (`CLAUDE.md`)
 
