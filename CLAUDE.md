@@ -27,6 +27,10 @@ Code style: global `~/.claude/CLAUDE.md` — comment only the non-obvious *why*.
 - **UI is Svelte 5 mounted in an ApplicationV2 shell** (`mount`/`unmount`, runes) — not
   Svelte 4 forms (`new Component()`, `$destroy`, `export let`). See the skill's
   `svelte-in-applicationv2.md`.
+- **Dev tools live in the repo; the distribution stays clean.** Reusable dev tooling
+  (`scripts/`, tests, harnesses) belongs here. Nothing dev-only may enter what ships: the
+  release zip (`module.json LICENSE README.md dist lang packs assets`), the `deploy` copy, or
+  the `dist/` bundle — keep it out of `src/index.ts`'s import graph.
 
 ## Build & dev
 
