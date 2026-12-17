@@ -51,6 +51,17 @@ interface DamageInstance {
   healing: boolean;       // @Damage[N[healing]] is self-healing, not damage
 }
 
+function instanceFlags(instance: string): Pick<DamageInstance, 'persistent' | 'healing' | 'damageType'> {
+  const tokens = [...instance.matchAll(/\[([^\]]+)\]/g)].flatMap(b =>
+    b[1].split(',').map(t => t.trim().toLowerCase())
+  );
+  return {
+    persistent: tokens.includes('persistent'),
+    healing: tokens.includes('healing'),
+    damageType: tokens.find(t => DAMAGE_TYPES.includes(t))
+  };
+}
+
 /**
  * Tokenise a single damage instance (already comma-split) into its scalable leading formula plus
  * type/persistent flags. Returns null when the instance isn't a clean dice/flat value — compound
@@ -59,15 +70,7 @@ interface DamageInstance {
 export function extractDamageInstance(instance: string): DamageInstance | null {
   const m = instance.match(INSTANCE_FORMULA_PATTERN);
   if (!m) return null;
-  const tokens = [...instance.matchAll(/\[([^\]]+)\]/g)].flatMap(b =>
-    b[1].split(',').map(t => t.trim().toLowerCase())
-  );
-  return {
-    formula: m[1],
-    persistent: tokens.includes('persistent'),
-    healing: tokens.includes('healing'),
-    damageType: tokens.find(t => DAMAGE_TYPES.includes(t))
-  };
+  return { formula: m[1], ...instanceFlags(instance) };
 }
 
 // ============================================================================
@@ -87,40 +90,183 @@ type ExprToken =
   | { t: 'ident'; v: string }
   | { t: 'sym'; v: string };
 
+type TokenOf<K extends ExprToken['t']> = Extract<ExprToken, { t: K }>;
+
+const LEVEL_VARIABLE = '@actor.level';
+const NUMBER_CHAR = /[0-9.]/;
+const LETTER = /[a-zA-Z]/;
+const SYMBOLS = '+-*/(),';
+
+interface Lexeme {
+  end: number;
+  token?: ExprToken;
+}
+
+function runEnd(expr: string, start: number, charClass: RegExp): number {
+  let end = start + 1;
+  while (end < expr.length && charClass.test(expr[end])) end++;
+  return end;
+}
+
+function lexNumber(expr: string, start: number): Lexeme | null {
+  const end = runEnd(expr, start, NUMBER_CHAR);
+  const v = Number(expr.slice(start, end));
+  return Number.isFinite(v) ? { end, token: { t: 'num', v } } : null;
+}
+
+function lexIdent(expr: string, start: number): Lexeme {
+  const end = runEnd(expr, start, LETTER);
+  return { end, token: { t: 'ident', v: expr.slice(start, end).toLowerCase() } };
+}
+
+interface Lexer {
+  starts: (expr: string, i: number) => boolean;
+  lex: (expr: string, i: number) => Lexeme | null;
+}
+
+// Tried in order at each position. A bare `@` starts none of them: any other @-variable can't be
+// resolved without Foundry.
+const LEXERS: readonly Lexer[] = [
+  { starts: (expr, i) => /\s/.test(expr[i]), lex: (_expr, i) => ({ end: i + 1 }) },
+  {
+    starts: (expr, i) => expr.startsWith(LEVEL_VARIABLE, i),
+    lex: (_expr, i) => ({ end: i + LEVEL_VARIABLE.length, token: { t: 'level' } })
+  },
+  { starts: (expr, i) => NUMBER_CHAR.test(expr[i]), lex: lexNumber },
+  { starts: (expr, i) => LETTER.test(expr[i]), lex: lexIdent },
+  {
+    starts: (expr, i) => SYMBOLS.includes(expr[i]),
+    lex: (expr, i) => ({ end: i + 1, token: { t: 'sym', v: expr[i] } })
+  }
+];
+
 function tokenizeLevelExpr(expr: string): ExprToken[] | null {
   const tokens: ExprToken[] = [];
   let i = 0;
   while (i < expr.length) {
-    const c = expr[i];
-    if (/\s/.test(c)) { i++; continue; }
-    if (expr.startsWith('@actor.level', i)) { tokens.push({ t: 'level' }); i += '@actor.level'.length; continue; }
-    if (c === '@') return null; // any other @-variable can't be resolved without Foundry
-    if (/[0-9.]/.test(c)) {
-      let j = i + 1;
-      while (j < expr.length && /[0-9.]/.test(expr[j])) j++;
-      const num = Number(expr.slice(i, j));
-      if (!Number.isFinite(num)) return null;
-      tokens.push({ t: 'num', v: num }); i = j; continue;
-    }
-    if (/[a-zA-Z]/.test(c)) {
-      let j = i + 1;
-      while (j < expr.length && /[a-zA-Z]/.test(expr[j])) j++;
-      tokens.push({ t: 'ident', v: expr.slice(i, j).toLowerCase() }); i = j; continue;
-    }
-    if ('+-*/(),'.includes(c)) { tokens.push({ t: 'sym', v: c }); i++; continue; }
-    return null;
+    const lexeme = LEXERS.find((l) => l.starts(expr, i))?.lex(expr, i);
+    if (!lexeme) return null;
+    if (lexeme.token) tokens.push(lexeme.token);
+    i = lexeme.end;
   }
   return tokens;
 }
 
-const UNARY_FNS: Record<string, (x: number) => number> = {
+type LevelFn = (...args: number[]) => number;
+
+const UNARY_FNS: Record<string, LevelFn> = {
   floor: Math.floor, ceil: Math.ceil, round: Math.round, abs: Math.abs
 };
-const COMPARE_FNS: Record<string, (a: number, b: number) => number> = {
+const COMPARE_FNS: Record<string, LevelFn> = {
   gte: (a, b) => (a >= b ? 1 : 0), gt: (a, b) => (a > b ? 1 : 0),
   lte: (a, b) => (a <= b ? 1 : 0), lt: (a, b) => (a < b ? 1 : 0),
   eq: (a, b) => (a === b ? 1 : 0), ne: (a, b) => (a !== b ? 1 : 0)
 };
+const VARIADIC_FNS: Record<string, LevelFn> = { max: Math.max, min: Math.min };
+const TERNARY_FNS: Record<string, LevelFn> = { ternary: (cond, then, otherwise) => (cond ? then : otherwise) };
+
+const FN_FAMILIES: ReadonlyArray<{ fns: Record<string, LevelFn>; accepts: (argCount: number) => boolean }> = [
+  { fns: UNARY_FNS, accepts: (argCount) => argCount === 1 },
+  { fns: COMPARE_FNS, accepts: (argCount) => argCount === 2 },
+  { fns: VARIADIC_FNS, accepts: (argCount) => argCount > 0 },
+  { fns: TERNARY_FNS, accepts: (argCount) => argCount === 3 }
+];
+
+type BinaryOp = (a: number, b: number) => number;
+const ADDITIVE_OPS: Record<string, BinaryOp> = { '+': (a, b) => a + b, '-': (a, b) => a - b };
+const MULTIPLICATIVE_OPS: Record<string, BinaryOp> = { '*': (a, b) => a * b, '/': (a, b) => a / b };
+
+const PARSE_FAIL = Symbol('parse-fail');
+
+interface ExprCursor {
+  readonly tokens: readonly ExprToken[];
+  readonly level: number;
+  pos: number;
+}
+
+function peekSym(cur: ExprCursor): string | undefined {
+  const tk = cur.tokens[cur.pos];
+  return tk?.t === 'sym' ? tk.v : undefined;
+}
+
+function expectSym(cur: ExprCursor, sym: string): void {
+  if (peekSym(cur) !== sym) throw PARSE_FAIL;
+  cur.pos++;
+}
+
+function takeOperator(cur: ExprCursor, ops: Record<string, BinaryOp>): BinaryOp | undefined {
+  const sym = peekSym(cur);
+  // Own keys only, so a key another module adds to Object.prototype never reads as an operator.
+  if (sym === undefined || !Object.hasOwn(ops, sym)) return undefined;
+  cur.pos++;
+  return ops[sym];
+}
+
+function parseOperatorChain(
+  cur: ExprCursor,
+  ops: Record<string, BinaryOp>,
+  parseOperand: (cur: ExprCursor) => number
+): number {
+  let value = parseOperand(cur);
+  for (let op = takeOperator(cur, ops); op; op = takeOperator(cur, ops)) {
+    value = op(value, parseOperand(cur));
+  }
+  return value;
+}
+
+function parseExpr(cur: ExprCursor): number {
+  return parseOperatorChain(cur, ADDITIVE_OPS, parseTerm);
+}
+
+function parseTerm(cur: ExprCursor): number {
+  return parseOperatorChain(cur, MULTIPLICATIVE_OPS, parsePrimary);
+}
+
+function parseGroup(cur: ExprCursor): number {
+  const value = parseExpr(cur);
+  expectSym(cur, ')');
+  return value;
+}
+
+function applyLevelFn(name: string, args: number[]): number {
+  const family = FN_FAMILIES.find((f) => name in f.fns);
+  if (!family?.accepts(args.length)) throw PARSE_FAIL;
+  return family.fns[name](...args);
+}
+
+function parseCall(cur: ExprCursor, fn: TokenOf<'ident'>): number {
+  expectSym(cur, '(');
+  const args = [parseExpr(cur)];
+  while (peekSym(cur) === ',') {
+    cur.pos++;
+    args.push(parseExpr(cur));
+  }
+  expectSym(cur, ')');
+  return applyLevelFn(fn.v, args);
+}
+
+const PREFIX_PARSERS: Record<string, (cur: ExprCursor) => number> = {
+  '-': (cur) => -parsePrimary(cur),
+  '+': parsePrimary,
+  '(': parseGroup
+};
+
+function parsePrefixed(cur: ExprCursor, prefix: TokenOf<'sym'>): number {
+  if (!Object.hasOwn(PREFIX_PARSERS, prefix.v)) throw PARSE_FAIL;
+  return PREFIX_PARSERS[prefix.v](cur);
+}
+
+function parsePrimary(cur: ExprCursor): number {
+  const tk = cur.tokens[cur.pos];
+  if (!tk) throw PARSE_FAIL;
+  cur.pos++;
+  switch (tk.t) {
+    case 'num': return tk.v;
+    case 'level': return cur.level;
+    case 'ident': return parseCall(cur, tk);
+    case 'sym': return parsePrefixed(cur, tk);
+  }
+}
 
 /**
  * Evaluate a PF2e level-derived count expression at a concrete level. Supports + - * /,
@@ -131,70 +277,47 @@ const COMPARE_FNS: Record<string, (a: number, b: number) => number> = {
 export function evalLevelExpression(expr: string, level: number): number | null {
   const tokens = tokenizeLevelExpr(expr);
   if (!tokens) return null;
-  let pos = 0;
-  const fail = Symbol('parse-fail');
-  const peek = (): ExprToken | undefined => tokens[pos];
-  const isSym = (tk: ExprToken | undefined, v: string): boolean => !!tk && tk.t === 'sym' && tk.v === v;
-
-  const applyFn = (name: string, args: number[]): number => {
-    if (name in UNARY_FNS) { if (args.length !== 1) throw fail; return UNARY_FNS[name](args[0]); }
-    if (name in COMPARE_FNS) { if (args.length !== 2) throw fail; return COMPARE_FNS[name](args[0], args[1]); }
-    if (name === 'max') { if (!args.length) throw fail; return Math.max(...args); }
-    if (name === 'min') { if (!args.length) throw fail; return Math.min(...args); }
-    if (name === 'ternary') { if (args.length !== 3) throw fail; return args[0] ? args[1] : args[2]; }
-    throw fail;
-  };
-  const parsePrimary = (): number => {
-    const tk = peek();
-    if (!tk) throw fail;
-    if (tk.t === 'num') { pos++; return tk.v; }
-    if (tk.t === 'level') { pos++; return level; }
-    if (isSym(tk, '-')) { pos++; return -parsePrimary(); }
-    if (isSym(tk, '+')) { pos++; return parsePrimary(); }
-    if (isSym(tk, '(')) {
-      pos++; const v = parseExpr();
-      if (!isSym(peek(), ')')) throw fail;
-      pos++; return v;
-    }
-    if (tk.t === 'ident') {
-      pos++;
-      if (!isSym(peek(), '(')) throw fail;
-      pos++;
-      const args = [parseExpr()];
-      while (isSym(peek(), ',')) { pos++; args.push(parseExpr()); }
-      if (!isSym(peek(), ')')) throw fail;
-      pos++;
-      return applyFn(tk.v, args);
-    }
-    throw fail;
-  };
-  const parseTerm = (): number => {
-    let v = parsePrimary();
-    while (isSym(peek(), '*') || isSym(peek(), '/')) {
-      const op = (peek() as { v: string }).v; pos++;
-      const r = parsePrimary();
-      v = op === '*' ? v * r : v / r;
-    }
-    return v;
-  };
-  function parseExpr(): number {
-    let v = parseTerm();
-    while (isSym(peek(), '+') || isSym(peek(), '-')) {
-      const op = (peek() as { v: string }).v; pos++;
-      const r = parseTerm();
-      v = op === '+' ? v + r : v - r;
-    }
-    return v;
-  }
-
+  const cur: ExprCursor = { tokens, level, pos: 0 };
   try {
-    const v = parseExpr();
-    if (pos !== tokens.length) return null; // trailing tokens — malformed
+    const v = parseExpr(cur);
+    if (cur.pos !== tokens.length) return null; // trailing tokens — malformed
     return Number.isFinite(v) ? v : null;
   } catch (e) {
-    if (e === fail) return null;
+    if (e === PARSE_FAIL) return null;
     throw e;
   }
+}
+
+/** One `dM` match inside a damage instance: the text either side, and the parens `pre` leaves open. */
+interface DiceSite {
+  pre: string;
+  post: string;
+  wrapDepth: number;
+}
+
+function diceSite(m: RegExpExecArray): DiceSite {
+  const pre = m.input.slice(0, m.index);
+  let wrapDepth = 0;
+  for (const c of pre) { if (c === '(') wrapDepth++; else if (c === ')') wrapDepth--; }
+  return { pre, post: m.input.slice(m.index + m[0].length), wrapDepth };
+}
+
+// The dice must be the whole damage term — only wrap-closing parens and [type] brackets may follow.
+const DICE_TERM_TAIL = /^\)*\s*(?:\[[^\]]*\]\s*)*$/;
+
+function isLevelDiceTerm({ pre, post, wrapDepth }: DiceSite): boolean {
+  return pre.includes(LEVEL_VARIABLE) && DICE_TERM_TAIL.test(post) && wrapDepth >= 0;
+}
+
+/** Index past the leading wrap parens of `pre`, or null when a non-paren precedes one of them. */
+function countExprStart({ pre, wrapDepth }: DiceSite): number | null {
+  let start = 0;
+  for (let removed = 0; removed < wrapDepth; start++) {
+    if (start >= pre.length) return null;
+    if (pre[start] === '(') removed++;
+    else if (!/\s/.test(pre[start])) return null;
+  }
+  return start;
 }
 
 /**
@@ -208,45 +331,24 @@ export function extractLevelDerivedDiceInstance(
   instance: string,
   level: number
 ): (DamageInstance & { matchText: string }) | null {
-  if (!instance.includes('@actor.level')) return null;
-  const tokens = [...instance.matchAll(/\[([^\]]+)\]/g)].flatMap(b =>
-    b[1].split(',').map(t => t.trim().toLowerCase())
-  );
+  if (!instance.includes(LEVEL_VARIABLE)) return null;
+  const flags = instanceFlags(instance);
 
   const diceRe = /d(\d+)/g;
   let m: RegExpExecArray | null;
   while ((m = diceRe.exec(instance)) !== null) {
-    const diceEnd = m.index + m[0].length;
-    const pre = instance.slice(0, m.index);
-    const post = instance.slice(diceEnd);
-    if (!pre.includes('@actor.level')) continue;
-    // The dice must be the whole damage term — only wrap-closing parens and [type] brackets may follow.
-    if (!/^\)*\s*(?:\[[^\]]*\]\s*)*$/.test(post)) continue;
+    const site = diceSite(m);
+    if (!isLevelDiceTerm(site)) continue;
 
-    // Strip the leading wrap parens (those left unclosed within `pre`) so the count alone remains.
-    let depth = 0;
-    for (const c of pre) { if (c === '(') depth++; else if (c === ')') depth--; }
-    if (depth < 0) continue;
-    let start = 0;
-    for (let removed = 0; removed < depth; start++) {
-      if (start >= pre.length) return null;
-      if (pre[start] === '(') removed++;
-      else if (!/\s/.test(pre[start])) return null; // a non-paren before the wrap → not our shape
-    }
-
-    const countExpr = pre.slice(start).trim();
-    if (!countExpr.includes('@actor.level')) continue;
+    const start = countExprStart(site);
+    if (start === null) return null;
+    const countExpr = site.pre.slice(start).trim();
+    if (!countExpr.includes(LEVEL_VARIABLE)) continue;
     const value = evalLevelExpression(countExpr, level);
     if (value === null) continue;
 
     const count = Math.max(1, Math.round(value));
-    return {
-      matchText: instance.slice(start, diceEnd),
-      formula: `${count}d${m[1]}`,
-      persistent: tokens.includes('persistent'),
-      healing: tokens.includes('healing'),
-      damageType: tokens.find(t => DAMAGE_TYPES.includes(t))
-    };
+    return { matchText: instance.slice(start, m.index + m[0].length), formula: `${count}d${m[1]}`, ...flags };
   }
   return null;
 }

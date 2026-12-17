@@ -71,13 +71,25 @@ export function setFastHealingRuleValue(
   return list;
 }
 
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+}
+
+function isLiteralDieSize(dieSize: unknown): dieSize is string {
+  return typeof dieSize === 'string' && /^d\d+$/.test(dieSize);
+}
+
+function literalDiceCount(diceNumber: unknown): number | null {
+  const count = typeof diceNumber === 'string' && /^\d+$/.test(diceNumber)
+    ? parseInt(diceNumber, 10)
+    : diceNumber;
+  return isPositiveInteger(count) ? count : null;
+}
+
 function literalDamageDice(rule: RuleLike | undefined): string | null {
   if (!rule || rule.key !== 'DamageDice') return null;
-  const count = typeof rule.diceNumber === 'string' && /^\d+$/.test(rule.diceNumber)
-    ? parseInt(rule.diceNumber, 10)
-    : rule.diceNumber;
-  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) return null;
-  if (typeof rule.dieSize !== 'string' || !/^d\d+$/.test(rule.dieSize)) return null;
+  const count = literalDiceCount(rule.diceNumber);
+  if (count === null || !isLiteralDieSize(rule.dieSize)) return null;
   return `${count}${rule.dieSize}`;
 }
 
@@ -106,6 +118,31 @@ export function linkDamageDiceRules(
   return values;
 }
 
+interface RuleDice {
+  diceNumber: number;
+  dieSize: string;
+}
+
+function setRuleDice(rule: RuleLike | undefined, dice: RuleDice): boolean {
+  if (!rule || !literalDamageDice(rule)) return false;
+  if (Number(rule.diceNumber) === dice.diceNumber && rule.dieSize === dice.dieSize) return false;
+  rule.diceNumber = dice.diceNumber;
+  rule.dieSize = dice.dieSize;
+  return true;
+}
+
+function writeLinkedRules(list: RuleLike[], sv: ScalableValue, level: number): boolean {
+  if (!sv.damageDiceRules?.length) return false;
+  const dice = parseDiceComponents(getEffectiveValue(sv, level));
+  if (!dice || dice.bonus !== 0) return false;
+  const ruleDice: RuleDice = { diceNumber: dice.count, dieSize: `d${dice.die}` };
+  let changed = false;
+  for (const index of sv.damageDiceRules) {
+    if (setRuleDice(list[index], ruleDice)) changed = true;
+  }
+  return changed;
+}
+
 /**
  * Return a copy of `rules` with every linked DamageDice rule carrying its value's dice at `level`,
  * or null when nothing changes. A value whose effective formula carries a flat bonus has no
@@ -120,18 +157,7 @@ export function applyDamageDiceRules(
   const list = rules.map((r) => ({ ...r }));
   let changed = false;
   for (const sv of scalableValues) {
-    if (!sv.damageDiceRules?.length) continue;
-    const dice = parseDiceComponents(getEffectiveValue(sv, level));
-    if (!dice || dice.bonus !== 0) continue;
-    const dieSize = `d${dice.die}`;
-    for (const index of sv.damageDiceRules) {
-      const rule = list[index];
-      if (!literalDamageDice(rule)) continue;
-      if (Number(rule.diceNumber) === dice.count && rule.dieSize === dieSize) continue;
-      rule.diceNumber = dice.count;
-      rule.dieSize = dieSize;
-      changed = true;
-    }
+    if (writeLinkedRules(list, sv, level)) changed = true;
   }
   return changed ? list : null;
 }

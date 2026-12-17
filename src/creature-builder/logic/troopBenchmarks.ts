@@ -21,7 +21,7 @@ export const VOLLEY_DAMAGE_FACTOR = 0.85;
 
 // Where a published troop rests on the (line-scaled) 4-tier damage ladder: the 3-action line is the
 // high strike-damage column, and every other line is that column times its factor — so "high" is the
-// on-benchmark tier for all of them. 2/3 is the high tier's scalar in DAMAGE_TIERS.
+// on-benchmark tier for all of them. 2/3 is the high rung's `at` in DAMAGE_RUNGS (abilityTiers.ts).
 export const TROOP_DAMAGE_TIER = 2 / 3;
 
 /**

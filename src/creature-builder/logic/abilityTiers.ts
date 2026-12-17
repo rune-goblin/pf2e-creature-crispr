@@ -28,6 +28,28 @@ import { troopLineScale } from './troopLines';
 // other check type (medicine, athletics, a lore…) is a mundane skill DC — surfaced but left flat.
 const DC_SAVES = new Set(['fortitude', 'reflex', 'will']);
 
+type DcValue = ScalableValue & { type: 'dc' };
+type AmountValue = ScalableValue & { type: 'damage' | 'persistent' | 'healing' };
+type BenchmarkedValue = DcValue | AmountValue;
+type Customized<T extends ScalableValue> = T & { customValue: string };
+type Anchored<T extends ScalableValue> = T & { baseLevel: number };
+
+function isBenchmarked(sv: ScalableValue): sv is BenchmarkedValue {
+  return sv.type !== 'condition' && sv.type !== 'distance';
+}
+
+function isSkillCheckDc(sv: ScalableValue): boolean {
+  return sv.type === 'dc' && sv.checkType !== undefined && !DC_SAVES.has(sv.checkType);
+}
+
+function hasCustomValue<T extends ScalableValue>(sv: T): sv is Customized<T> {
+  return sv.customValue !== undefined && sv.customValue.length > 0;
+}
+
+function hasBaseLevel<T extends ScalableValue>(sv: T): sv is Anchored<T> {
+  return sv.baseLevel !== undefined;
+}
+
 /**
  * Whether a value's recommendation tracks creature level. False for conditions (no benchmark, and a
  * flat value is what GMs want — they're exposed purely so they're editable) and for mundane
@@ -35,27 +57,48 @@ const DC_SAVES = new Set(['fortitude', 'reflex', 'will']);
  * their original value as the starting point and never auto-scaled.
  */
 export function scalesWithLevel(sv: ScalableValue): boolean {
-  if (sv.type === 'condition' || sv.type === 'distance') return false;
-  if (sv.type === 'dc' && sv.checkType !== undefined && !DC_SAVES.has(sv.checkType)) return false;
-  return true;
+  return isBenchmarked(sv) && !isSkillCheckDc(sv);
 }
 
-/**
- * Benchmark tier values per scalable-value type.
- * Damage uses the 4-benchmark strike-damage table;
- * DC and persistent use 3-benchmark tables.
- */
-const DAMAGE_TIERS: readonly number[] = [0, 1 / 3, 2 / 3, 1];
-const DC_TIERS: readonly number[] = [0, 0.5, 1];
-const PERSISTENT_TIERS: readonly number[] = [0, 0.5, 1];
-const HEALING_TIERS: readonly number[] = [0, 0.5, 1];
+type TierLabel = 'low' | 'moderate' | 'high' | 'extreme';
+
+/** One tier of a benchmark ladder: scalars under `below` read as `label`, which sits exactly at `at`. */
+interface ScalarRung {
+  label: TierLabel;
+  at: number;
+  below: number;
+}
+
+// Benchmark ladders per scalable-value type. Damage uses the 4-benchmark strike-damage table;
+// persistent, healing and DC use 3-benchmark tables.
+const DAMAGE_RUNGS: readonly ScalarRung[] = [
+  { label: 'low', at: 0, below: 1 / 6 },
+  { label: 'moderate', at: 1 / 3, below: 3 / 6 },
+  { label: 'high', at: 2 / 3, below: 5 / 6 },
+  { label: 'extreme', at: 1, below: Infinity }
+];
+const AMOUNT_RUNGS: readonly ScalarRung[] = [
+  { label: 'low', at: 0, below: 0.25 },
+  { label: 'moderate', at: 0.5, below: 0.75 },
+  { label: 'high', at: 1, below: Infinity }
+];
+const DC_RUNGS: readonly ScalarRung[] = [
+  { label: 'moderate', at: 0, below: 0.25 },
+  { label: 'high', at: 0.5, below: 0.75 },
+  { label: 'extreme', at: 1, below: Infinity }
+];
+
+function getRungsForType(type: ScalableValue['type']): readonly ScalarRung[] {
+  if (type === 'damage') return DAMAGE_RUNGS;
+  if (type === 'persistent' || type === 'healing') return AMOUNT_RUNGS;
+  return DC_RUNGS;
+}
 
 function getTiersForType(type: ScalableValue['type']): readonly number[] {
-  if (type === 'damage') return DAMAGE_TIERS;
-  if (type === 'persistent') return PERSISTENT_TIERS;
-  if (type === 'healing') return HEALING_TIERS;
-  return DC_TIERS;
+  return getRungsForType(type).map((rung) => rung.at);
 }
+
+const ON_TIER_EPSILON = 1e-3;
 
 /**
  * Get the effective benchmark for a scalable value.
@@ -171,62 +214,86 @@ export function scaleProportionally(sv: ScalableValue, level: number): string {
   // Conditions and distances are surfaced for editing only — flat, never scaled. A burst radius or
   // range is an authoring choice, not a level-derived number: PF2e keeps published areas fixed as a
   // creature's damage grows.
-  if (sv.type === 'condition' || sv.type === 'distance') return sv.originalValue;
+  if (!isBenchmarked(sv)) return sv.originalValue;
 
   // Save DCs are the creature's own DC and scale; mundane skill-check DCs are surfaced but flat.
   if (sv.type === 'dc') {
     return scalesWithLevel(sv) ? String(scaleDC(sv.benchmark, level)) : sv.originalValue;
   }
 
-  // Flat healing (fast-healing / regeneration rule amounts) scales ADDITIVELY along its
-  // corpus moderate line — new = old + (mod(target) − mod(base)) — preserving a spike as an
-  // offset, then snaps to the published grain. Ratio scaling is wrong here: regeneration's
-  // ratio-to-level collapses as level grows (docs/regeneration-analysis.html), so multiplying
-  // a spike like the troll's Regeneration 20 @ L5 explodes (×2.5 → 50 at L14, the corpus
-  // all-time ceiling reserved for level-16+ apex creatures).
-  if (sv.type === 'healing' && /^\s*\d+\s*$/.test(sv.originalValue) && sv.baseLevel !== undefined) {
-    const kind = sv.healingKind ?? 'fast-healing';
-    const delta = healingModerateAt(level, kind) - healingModerateAt(sv.baseLevel, kind);
-    return String(snapHealingValue(parseInt(sv.originalValue, 10) + delta, kind));
-  }
+  return scaleAmount(sv, level);
+}
 
-  // Other flat numeric values — flat damage like @Damage[7[piercing]] /
-  // @Damage[5[persistent,acid]] — have no dice to reshape. Scale the integer by the
-  // level-to-level factor and keep it flat.
-  if (/^\s*\d+\s*$/.test(sv.originalValue) && sv.baseLevel !== undefined) {
-    const original = parseInt(sv.originalValue, 10);
-    const factor = computeLevelScaleFactor(sv.type === 'persistent' ? 'persistent' : 'damage', sv.baseLevel, level);
-    return String(Math.max(1, Math.round(original * factor)));
-  }
+type DiceComponents = NonNullable<ReturnType<typeof parseDiceComponents>>;
 
-  const components = parseDiceComponents(sv.originalValue);
-  if (!components || sv.baseLevel === undefined) {
-    if (sv.type === 'damage') return scaleDamage(sv.benchmark, level);
-    if (sv.type === 'healing') return String(scaleHealing(sv.benchmark, level, sv.healingKind));
-    return scalePersistentDamage(sv.benchmark, level);
-  }
+const FLAT_INTEGER = /^\s*\d+\s*$/;
 
-  const originalAverage = components.count * ((components.die + 1) / 2) + components.bonus;
-  const factor = computeLevelScaleFactor(sv.type, sv.baseLevel, level);
-  const targetAverage = originalAverage * factor;
-  const perDie = (components.die + 1) / 2;
+function diceAverage(dice: DiceComponents): number {
+  return dice.count * ((dice.die + 1) / 2) + dice.bonus;
+}
+
+function scaleAmount(sv: AmountValue, level: number): string {
+  if (FLAT_INTEGER.test(sv.originalValue) && hasBaseLevel(sv)) {
+    return sv.type === 'healing' ? scaleFlatHealing(sv, level) : scaleFlatDamage(sv, level);
+  }
+  const dice = parseDiceComponents(sv.originalValue);
+  if (!dice || !hasBaseLevel(sv)) return scaleToTier(sv, level);
+  return scaleDice(sv, dice, level);
+}
+
+// Flat healing (fast-healing / regeneration rule amounts) scales ADDITIVELY along its
+// corpus moderate line — new = old + (mod(target) − mod(base)) — preserving a spike as an
+// offset, then snaps to the published grain. Ratio scaling is wrong here: regeneration's
+// ratio-to-level collapses as level grows (docs/regeneration-analysis.html), so multiplying
+// a spike like the troll's Regeneration 20 @ L5 explodes (×2.5 → 50 at L14, the corpus
+// all-time ceiling reserved for level-16+ apex creatures).
+function scaleFlatHealing(sv: Anchored<AmountValue>, level: number): string {
+  const kind = sv.healingKind ?? 'fast-healing';
+  const delta = healingModerateAt(level, kind) - healingModerateAt(sv.baseLevel, kind);
+  return String(snapHealingValue(parseInt(sv.originalValue, 10) + delta, kind));
+}
+
+// Other flat numeric values — flat damage like @Damage[7[piercing]] /
+// @Damage[5[persistent,acid]] — have no dice to reshape. Scale the integer by the
+// level-to-level factor and keep it flat.
+function scaleFlatDamage(sv: Anchored<AmountValue>, level: number): string {
+  const original = parseInt(sv.originalValue, 10);
+  const factor = computeLevelScaleFactor(sv.type === 'persistent' ? 'persistent' : 'damage', sv.baseLevel, level);
+  return String(Math.max(1, Math.round(original * factor)));
+}
+
+function scaleToTier(sv: AmountValue, level: number): string {
+  if (sv.type === 'damage') return scaleDamage(sv.benchmark, level);
+  if (sv.type === 'healing') return String(scaleHealing(sv.benchmark, level, sv.healingKind));
+  return scalePersistentDamage(sv.benchmark, level);
+}
+
+function scaleDice(sv: Anchored<AmountValue>, dice: DiceComponents, level: number): string {
+  const targetAverage = diceAverage(dice) * computeLevelScaleFactor(sv.type, sv.baseLevel, level);
 
   // Troop lines rescale in the generators' own shapes (fitTroopLineFormula — one system with the
   // recommendation).
   if (sv.troopLine !== undefined) {
-    return fitTroopLineFormula(targetAverage, components.die);
+    return fitTroopLineFormula(targetAverage, dice.die);
   }
 
   // A clean NdM original (no flat modifier — area/spell-like damage, the way PF2e notates it) stays
   // clean: pick the closest whole dice count rather than emit an insignificant ±1 residual bonus.
   // Stepwise and slightly approximate by design. Strikes (which carry a real "+mod") keep the
   // flat-bonus fit below.
-  if (components.bonus === 0) {
-    return formatDiceFormula(Math.max(1, Math.round(targetAverage / perDie)), components.die, 0);
+  if (dice.bonus === 0) {
+    const perDie = (dice.die + 1) / 2;
+    return formatDiceFormula(Math.max(1, Math.round(targetAverage / perDie)), dice.die, 0);
   }
 
-  return buildFormulaForAverage(targetAverage, components.die);
+  return buildFormulaForAverage(targetAverage, dice.die);
 }
+
+/**
+ * The tier label an on-benchmark troop attack line reads at. Derived from TROOP_DAMAGE_TIER through
+ * the same scalar mapping every other tier label uses, so the two cannot drift apart.
+ */
+export const TROOP_TARGET_TIER: TierLabel = classifyByBenchmarkScalar('damage', TROOP_DAMAGE_TIER).label;
 
 /**
  * Returns the closest tier label for a scalable value at a given level, plus
@@ -236,35 +303,12 @@ export function scaleProportionally(sv: ScalableValue, level: number): string {
  * is set with an unparseable compound formula. When the value is proportionally
  * scaled (no override), the closest tier is returned with `exact: false`.
  */
-/**
- * The tier label an on-benchmark troop attack line reads at. Derived from TROOP_DAMAGE_TIER through
- * the same scalar mapping every other tier label uses, so the two cannot drift apart.
- */
-export const TROOP_TARGET_TIER: 'low' | 'moderate' | 'high' | 'extreme' =
-  classifyByBenchmarkScalar('damage', TROOP_DAMAGE_TIER).label;
-
 export function getTierInfo(
   sv: ScalableValue,
   level: number
-): TierVerdict<'low' | 'moderate' | 'high' | 'extreme'> | null {
-  if (sv.type === 'condition' || sv.type === 'distance') return null; // no benchmark tiers
-  // For customValue we classify by matching the averaged effective value against tier averages.
-  if (sv.customValue !== undefined && sv.customValue.length > 0) {
-    if (sv.type === 'dc') {
-      const dc = parseInt(sv.customValue, 10);
-      if (Number.isNaN(dc)) return null;
-      return classifyDcByValue(dc, level);
-    }
-    if (sv.type === 'healing') {
-      const amount = parseInt(sv.customValue, 10);
-      if (Number.isNaN(amount)) return null;
-      return classifyHealingByValue(amount, level, sv.healingKind);
-    }
-    const components = parseDiceComponents(sv.customValue);
-    if (!components) return null;
-    const avg = components.count * ((components.die + 1) / 2) + components.bonus;
-    return classifyDamageByAverage(sv.type, avg, level, troopLineScale(sv));
-  }
+): TierVerdict<TierLabel> | null {
+  if (!isBenchmarked(sv)) return null; // no benchmark tiers
+  if (hasCustomValue(sv)) return classifyCustomValue(sv, level);
 
   // Otherwise use the benchmark scalar (override or original). A scalar is clamped to the ladder by
   // construction, so this path can never be off-scale.
@@ -272,28 +316,34 @@ export function getTierInfo(
   return { ...classifyByBenchmarkScalar(sv.type, b), offScale: null };
 }
 
+// For customValue we classify by matching the averaged effective value against tier averages.
+function classifyCustomValue(
+  sv: Customized<BenchmarkedValue>,
+  level: number
+): TierVerdict<TierLabel> | null {
+  if (sv.type === 'dc') {
+    const dc = parseInt(sv.customValue, 10);
+    return Number.isNaN(dc) ? null : classifyDcByValue(dc, level);
+  }
+  if (sv.type === 'healing') {
+    const amount = parseInt(sv.customValue, 10);
+    return Number.isNaN(amount) ? null : classifyHealingByValue(amount, level, sv.healingKind);
+  }
+  const dice = parseDiceComponents(sv.customValue);
+  if (!dice) return null;
+  return classifyDamageByAverage(sv.type, diceAverage(dice), level, troopLineScale(sv));
+}
+
 function classifyByBenchmarkScalar(
   type: ScalableValue['type'],
   b: number
-): { label: 'low' | 'moderate' | 'high' | 'extreme'; exact: boolean } {
-  const epsilon = 1e-3;
-  if (type === 'damage') {
-    // 4 tiers: [0, 1/3, 2/3, 1]
-    if (b < 1 / 6) return { label: 'low', exact: Math.abs(b) < epsilon };
-    if (b < 3 / 6) return { label: 'moderate', exact: Math.abs(b - 1 / 3) < epsilon };
-    if (b < 5 / 6) return { label: 'high', exact: Math.abs(b - 2 / 3) < epsilon };
-    return { label: 'extreme', exact: Math.abs(b - 1) < epsilon };
-  }
-  if (type === 'persistent' || type === 'healing') {
-    // 3 tiers: [0, 0.5, 1] → low/mod/high
-    if (b < 0.25) return { label: 'low', exact: Math.abs(b) < epsilon };
-    if (b < 0.75) return { label: 'moderate', exact: Math.abs(b - 0.5) < epsilon };
-    return { label: 'high', exact: Math.abs(b - 1) < epsilon };
-  }
-  // DC: 3 tiers [0, 0.5, 1] → moderate/high/extreme
-  if (b < 0.25) return { label: 'moderate', exact: Math.abs(b) < epsilon };
-  if (b < 0.75) return { label: 'high', exact: Math.abs(b - 0.5) < epsilon };
-  return { label: 'extreme', exact: Math.abs(b - 1) < epsilon };
+): { label: TierLabel; exact: boolean } {
+  const rungs = getRungsForType(type);
+  // NaN sits under no rung and reads as the top tier.
+  const rung = rungs.find((r) => b < r.below) ?? rungs[rungs.length - 1];
+  // Skipping the subtraction at 0 keeps the TypeError a BigInt scalar raises on the bottom rung.
+  const distance = rung.at === 0 ? Math.abs(b) : Math.abs(b - rung.at);
+  return { label: rung.label, exact: distance < ON_TIER_EPSILON };
 }
 
 /** A tier verdict: the nearest tier, whether the value sits exactly on it, and whether it fell off
@@ -325,18 +375,21 @@ function nearestTier<L extends string>(
       closest = e;
     }
   }
+  return { label: closest.label, exact: closestDiff < 0.5, offScale: offScaleSide(value, entries) };
+}
 
+function offScaleSide(
+  value: number,
+  entries: ReadonlyArray<{ avg: number }>
+): 'below' | 'above' | null {
+  if (entries.length < 2) return null;
   const first = entries[0];
   const last = entries[entries.length - 1];
-  let offScale: 'below' | 'above' | null = null;
-  if (entries.length > 1) {
-    const lowGap = entries[1].avg - first.avg;
-    const highGap = last.avg - entries[entries.length - 2].avg;
-    if (value < first.avg - lowGap / 2) offScale = 'below';
-    else if (value > last.avg + highGap / 2) offScale = 'above';
-  }
-
-  return { label: closest.label, exact: closestDiff < 0.5, offScale };
+  const lowGap = entries[1].avg - first.avg;
+  const highGap = last.avg - entries[entries.length - 2].avg;
+  if (value < first.avg - lowGap / 2) return 'below';
+  if (value > last.avg + highGap / 2) return 'above';
+  return null;
 }
 
 export function classifyDamageByAverage(
@@ -344,7 +397,7 @@ export function classifyDamageByAverage(
   avg: number,
   level: number,
   factor = 1
-): TierVerdict<'low' | 'moderate' | 'high' | 'extreme'> {
+): TierVerdict<TierLabel> {
   const tiers = type === 'damage'
     ? getDamageTierAveragesForLevel(level, factor)
     : getPersistentTierAveragesForLevel(level);
@@ -398,7 +451,7 @@ export function classifyDcByValue(
 export function getRecommendedTierFormulas(
   sv: ScalableValue,
   level: number
-): Array<{ label: 'low' | 'moderate' | 'high' | 'extreme'; formula: string }> {
+): Array<{ label: TierLabel; formula: string }> {
   if (sv.type !== 'damage' && sv.type !== 'persistent') return [];
   const die = parseDiceComponents(sv.originalValue)?.die ?? 6;
   const perDie = (die + 1) / 2;
@@ -442,7 +495,7 @@ export function cleanTierFormula(sv: ScalableValue, level: number, scalar: numbe
 export function getActiveTierFormula(
   sv: ScalableValue,
   level: number
-): { label: 'low' | 'moderate' | 'high' | 'extreme'; formula: string } | null {
+): { label: TierLabel; formula: string } | null {
   const tiers = getRecommendedTierFormulas(sv, level);
   if (!tiers.length) return null;
   const { label } = classifyByBenchmarkScalar(sv.type, getDisplayBenchmark(sv, level));
@@ -454,7 +507,7 @@ export function getActiveTierFormula(
  * customValue or a tier override distinct from the originally-parsed benchmark.
  */
 export function hasOverride(sv: ScalableValue): boolean {
-  if (sv.customValue !== undefined && sv.customValue.length > 0) return true;
+  if (hasCustomValue(sv)) return true;
   if (sv.override !== undefined && Math.abs(sv.override - sv.benchmark) > 1e-6) return true;
   return false;
 }
@@ -473,25 +526,23 @@ export function hasOverride(sv: ScalableValue): boolean {
  */
 export function getDisplayBenchmark(sv: ScalableValue, level: number): number {
   if (sv.override !== undefined) return sv.override;
-
-  if (sv.customValue !== undefined && sv.customValue.length > 0) {
-    if (sv.type === 'dc') {
-      const dc = parseInt(sv.customValue, 10);
-      if (Number.isNaN(dc)) return sv.benchmark;
-      return dcToBenchmark(dc, level);
-    }
-    if (sv.type === 'healing') {
-      const amount = parseInt(sv.customValue, 10);
-      if (Number.isNaN(amount)) return sv.benchmark;
-      return healingToBenchmark(amount, level, sv.healingKind);
-    }
-    const avg = parseDiceFormulaAverage(sv.customValue);
-    if (avg === 0) return sv.benchmark; // unparseable formula — fall back
-    if (sv.type === 'damage') return damageToBenchmark(avg, level, troopLineScale(sv));
-    return persistentDamageToBenchmark(avg, level);
-  }
-
+  if (hasCustomValue(sv)) return customValueBenchmark(sv, level);
   return sv.benchmark;
+}
+
+function customValueBenchmark(sv: Customized<ScalableValue>, level: number): number {
+  if (sv.type === 'dc') {
+    const dc = parseInt(sv.customValue, 10);
+    return Number.isNaN(dc) ? sv.benchmark : dcToBenchmark(dc, level);
+  }
+  if (sv.type === 'healing') {
+    const amount = parseInt(sv.customValue, 10);
+    return Number.isNaN(amount) ? sv.benchmark : healingToBenchmark(amount, level, sv.healingKind);
+  }
+  const avg = parseDiceFormulaAverage(sv.customValue);
+  if (avg === 0) return sv.benchmark; // unparseable formula — fall back
+  if (sv.type === 'damage') return damageToBenchmark(avg, level, troopLineScale(sv));
+  return persistentDamageToBenchmark(avg, level);
 }
 
 const TIER_EPSILON = 1e-6;

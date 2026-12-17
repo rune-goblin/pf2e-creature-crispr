@@ -233,6 +233,10 @@ makes the Fast Healing helpers a leaf again; log that module as a decision.
 | W2 | `abilityRules.ts` | 9.21 | Gained `applyDamageDiceRules` |
 | W2 | `abilityScaling.ts` | — | Re-exports only. `code_health_review` returns zero findings and `score: null`; `code_health_score` answers "Could not determine" for a function-free file. Taken as meeting W2's "scores 10" |
 | W3 | `abilityDescriptionParser.ts` | 10.0 | `ParseContext` + seven scanners; max cc 6, max depth 2; no findings |
+| W4 | `levelExpression.ts` | 8.81 | Lookup-table tokenizer and evaluator; Code Duplication group of 6 and Primitive Obsession (41%) remain; W5 |
+| W4 | `abilityTiers.ts` | 9.68 | Primitive Obsession (46%) only |
+| W4 | `troopLines.ts` | 10.0 | |
+| W4 | `abilityRules.ts` | 9.38 | Overall Code Complexity only; W5 `damageDiceRules.ts` split |
 
 ## Non-goals
 
@@ -246,6 +250,14 @@ makes the Fast Healing helpers a leaf again; log that module as a decision.
 ## Follow-ups found during the refactor (outside this plan)
 
 Pre-existing behaviour that the golden diff now pins; each needs Mark's call and a re-record.
+
+- `evalLevelExpression` (W4) uses more stack per nesting level, so it overflows sooner. On a cold
+  first call it now handles about 1,128 nested parens (2,598 before) and 3,118 unary signs (7,795
+  before); deeper inputs throw the same `RangeError` the old code threw past its own limit. The
+  deepest corpus `@Damage` nesting is 7. Recorded as an exception to decision 1, **pending Mark's
+  approval**. A sign-folding loop would restore the unary limit for about +2 cc.
+- `constructor(3)+1` evaluates to 4 in `evalLevelExpression`: `FN_FAMILIES` lookups follow the
+  prototype chain, as the old branch chain did.
 
 - Beiran Frosthunt "Icy Japes" (`lost-omens-bestiary/shining-kingdoms`) parses to a damage value with
   `benchmark: NaN` at every level.
