@@ -105,8 +105,13 @@ function indexesOf(indexList: string): string[] {
   return indexList.split('+');
 }
 
+// A fresh /g copy for each use, so none shares `lastIndex`.
+function everyPlaceholder(): RegExp {
+  return new RegExp(VALUE_PLACEHOLDER.source, 'g');
+}
+
 function placeholdersIn(text: string): RegExpExecArray[] {
-  return [...text.matchAll(VALUE_PLACEHOLDER)];
+  return [...text.matchAll(everyPlaceholder())];
 }
 
 // What a placeholder's index list ("3", or "0+1+2" for a total) renders as, or undefined when it
@@ -129,7 +134,7 @@ export function renderAbilityDescription(
   level: number
 ): string {
   return template.replace(
-    VALUE_PLACEHOLDER,
+    everyPlaceholder(),
     (placeholder, indexList: string) => placeholderText(indexList, scalableValues, level) ?? placeholder
   );
 }
@@ -190,7 +195,7 @@ export function renderAbilityDescriptionHtml(
   activeIndex?: number
 ): string {
   const plain = [...macroRanges(template), ...labelRepeatRanges(template)];
-  return template.replace(VALUE_PLACEHOLDER, (placeholder, indexList: string, offset: number) => {
+  return template.replace(everyPlaceholder(), (placeholder, indexList: string, offset: number) => {
     const text = placeholderText(indexList, scalableValues, level);
     if (text === undefined) return placeholder;
     // A total names several values, so it has no one stepper to cross-highlight.

@@ -6,6 +6,7 @@ import {
   persistentDamageToBenchmark
 } from './abilityBenchmarks';
 import { labelEdits, type LabelInstance } from './damageLabels';
+import { continuesIncrement, statesRate } from './damageRates';
 import {
   DAMAGE_TYPES,
   extractDamageInstance,
@@ -57,8 +58,9 @@ export const AT_DAMAGE_MACRO = /@Damage\[(?:[^\[\]]|\[[^\]]*\])*\]/gi;
 const MACRO_LABEL = /^\{[^}]*\}/;
 
 // `{3}` stands for one scalable value. `{0+1+2}` stands for the total of several, which a @Damage
-// {label} summing its macro's instances needs. Group 1 holds the index list.
-export const VALUE_PLACEHOLDER = /\{(\d+(?:\+\d+)*)\}/g;
+// {label} summing its macro's instances needs. Group 1 holds the index list. No /g flag: a caller
+// that wants every placeholder builds its own copy, so no `lastIndex` is shared.
+export const VALUE_PLACEHOLDER = /\{(\d+(?:\+\d+)*)\}/;
 
 function placeholderFor(indexes: readonly number[]): string {
   return `{${indexes.join('+')}}`;
@@ -149,6 +151,10 @@ function spanOf(match: RegExpExecArray): Span {
   return { start: match.index, end: match.index + match[0].length };
 }
 
+function overlaps(a: Span, b: Span): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
 type MatchVisitor = (ctx: ParseContext, match: RegExpExecArray) => void;
 
 /**
@@ -164,9 +170,9 @@ class ParseContext {
   // Each entry replaces description[start, end) with `text`. Offsets keep a fragment that repeats
   // elsewhere in the prose from being substituted at the wrong occurrence.
   private readonly replacements: Replacement[] = [];
-  // What the earlier scans read, for the prose scans after them to skip. An @Damage macro claims
-  // itself and its {label}; a persistent clause claims itself. Prose elsewhere that repeats one of
-  // their formulas still scales. Each @Check claims its start.
+  // What the earlier scans read, for every scan after them to skip. An @Damage macro claims itself
+  // and its {label}; a persistent clause claims itself. Prose elsewhere that repeats one of their
+  // formulas still scales. Each @Check claims its start.
   private readonly claimed = { spans: [] as Span[], checkStarts: new Set<number>() };
 
   constructor(description: string, level: number, inlineReport?: InlineReportEntry[]) {
@@ -186,6 +192,15 @@ class ParseContext {
     for (const match of this.matches(pattern)) visit(this, match);
   }
 
+  /** The matches that start outside every span an earlier scan claimed. */
+  unclaimed(pattern: RegExp): RegExpExecArray[] {
+    return [...this.matches(pattern)].filter((match) => !this.isClaimed(match));
+  }
+
+  forEachUnclaimed(pattern: RegExp, visit: MatchVisitor): void {
+    for (const match of this.unclaimed(pattern)) visit(this, match);
+  }
+
   /** The placeholder the next recorded value takes. */
   get placeholder(): string {
     return placeholderFor([this.scalableValues.length]);
@@ -195,7 +210,10 @@ class ParseContext {
     return this.scalableValues.push(value) - 1;
   }
 
+  // Two replacements over the same text would splice into each other. The scans skip what an
+  // earlier one claimed, so this guards a case they miss: the first replacement stands.
   replace(replacement: Replacement): void {
+    if (this.replacements.some((earlier) => overlaps(earlier, replacement))) return;
     this.replacements.push(replacement);
   }
 
@@ -207,8 +225,8 @@ class ParseContext {
     this.claimed.spans.push(span);
   }
 
-  /** Whether a prose damage match starts inside a span an earlier scan read. */
-  isClaimedDamage(match: RegExpExecArray): boolean {
+  /** Whether a match starts inside a span an earlier scan read. */
+  isClaimed(match: RegExpExecArray): boolean {
     const at = match.index;
     return this.claimed.spans.some((s) => at >= s.start && at < s.end);
   }
@@ -397,7 +415,6 @@ function recordProseFormula(ctx: ParseContext, match: RegExpExecArray, kind: Dam
 // Runs before the plain prose scan, which skips any formula inside a clause claimed here.
 function scanPersistentDamage(ctx: ParseContext, match: RegExpExecArray): void {
   if (!DAMAGE_TYPES.includes(match[2]?.toLowerCase())) return;
-  if (ctx.isClaimedDamage(match)) return;
   ctx.claimSpan(spanOf(match));
   recordProseFormula(ctx, match, 'persistent');
 }
@@ -416,10 +433,18 @@ function joinTroopLine(lines: TroopLineGroups, resolved: ResolvedTroopLine, inde
   lines.set(key, group);
 }
 
+// "1d6 damage per level" and "the damage increases by 1d4 spirit damage" state a step whose scaling
+// the text builds in. Scaling it again would compound, so the formula stays as written.
+function statesStep(ctx: ParseContext, match: RegExpExecArray): boolean {
+  const { start, end } = spanOf(match);
+  return statesRate(ctx.description.slice(end)) || continuesIncrement(ctx.description.slice(0, start));
+}
+
 function scanProseFormula(ctx: ParseContext, lines: TroopLineGroups, match: RegExpExecArray): void {
   const damageType = match[2]?.toLowerCase();
-  if (ctx.isClaimedDamage(match)) return;
+  if (ctx.isClaimed(match)) return;
   if (damageType && !PROSE_DAMAGE_QUALIFIERS.includes(damageType)) return;
+  if (statesStep(ctx, match)) return;
 
   const index = recordProseFormula(ctx, match, 'damage');
   const resolved = ctx.troopLineAt(match.index);
@@ -567,11 +592,11 @@ function scanAreaRange(ctx: ParseContext, match: RegExpExecArray): void {
 // @Template areas expose each distance so a GM can retune a burst/emanation/cone without
 // hand-editing the macro.
 function scanAreaTemplates(ctx: ParseContext): void {
-  const templates = [...ctx.matches(AT_TEMPLATE_MACRO)];
+  const templates = ctx.unclaimed(AT_TEMPLATE_MACRO);
   if (!templates.length) return;
   const threshold = SALVO_MARKER.exec(ctx.description);
   for (const match of templates) scanTemplate(ctx, threshold, match);
-  ctx.forEachMatch(AREA_RANGE_PATTERN, scanAreaRange);
+  ctx.forEachUnclaimed(AREA_RANGE_PATTERN, scanAreaRange);
 }
 
 // Valued-condition links: @UUID[…conditionitems.Item.<Slug>]{<Name> <N>}. The numeric value is
@@ -603,15 +628,16 @@ export function parseAbilityDescription(
   inlineReport?: InlineReportEntry[]
 ): ParsedAbility {
   const ctx = new ParseContext(description, level, inlineReport);
-  // The order is load-bearing: placeholders number in scan order, and each macro scan claims what
-  // the prose scans after it skip.
+  // The order is load-bearing: placeholders number in scan order, and the damage scans claim what
+  // every scan after them skips. A @Damage {label} is text Foundry shows as written, so a DC, an
+  // area or a macro inside one belongs to no later scan.
   ctx.forEachMatch(AT_DAMAGE_MACRO, scanDamageMacro);
-  ctx.forEachMatch(PERSISTENT_DAMAGE_PATTERN, scanPersistentDamage);
+  ctx.forEachUnclaimed(PERSISTENT_DAMAGE_PATTERN, scanPersistentDamage);
   scanProseDamage(ctx);
-  ctx.forEachMatch(AT_CHECK_MACRO, scanCheckMacro);
-  ctx.forEachMatch(DC_PATTERN, scanPlainDc);
+  ctx.forEachUnclaimed(AT_CHECK_MACRO, scanCheckMacro);
+  ctx.forEachUnclaimed(DC_PATTERN, scanPlainDc);
   scanAreaTemplates(ctx);
-  ctx.forEachMatch(VALUED_CONDITION_LINK, scanConditionLink);
+  ctx.forEachUnclaimed(VALUED_CONDITION_LINK, scanConditionLink);
   return ctx.result();
 }
 

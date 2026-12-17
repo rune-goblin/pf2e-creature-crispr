@@ -158,6 +158,31 @@ describe('a @Damage label the macro does not explain', () => {
     expect(template).toBe('<p>@Damage[{0}[void]]{1d6 void damage for each level}</p>');
   });
 
+  it('follows the instance beside a label that counts in dice, feet or heads', () => {
+    const html = '<p>@Damage[1[splash]]{1 splash damage per weapon damage die}</p>';
+    expect(parse(html).template).toBe('<p>@Damage[{0}[splash]]{{0} splash damage per weapon damage die}</p>');
+  });
+
+  it('leaves a formula the label counts per level or rank alone, beside a static instance too', () => {
+    for (const label of ['{1d6 damage per level of the cryptid}', '{1d6 fire damage per spell rank}']) {
+      const html = `<p>@Damage[1d6[fire]|options:area-damage]${label}</p>`;
+      expect(parse(html).template).toBe(`<p>@Damage[{0}[fire]|options:area-damage]${label}</p>`);
+      expect(rescaled(html)).toContain(label);
+    }
+  });
+
+  it('follows the formulas a label states outright beside one it counts per level', () => {
+    const html = '<p>@Damage[2d6[fire],1d6[cold]]{2d6 fire damage plus 1d6 cold damage per level}</p>';
+    expect(parse(html).template).toBe(
+      '<p>@Damage[{0}[fire],{1}[cold]]{{0} fire damage plus 1d6 cold damage per level}</p>'
+    );
+  });
+
+  it('totals nothing for a label whose one formula is counted per level', () => {
+    const html = '<p>@Damage[1d6[fire],1d6[cold]]{2d6 damage for every 2 levels}</p>';
+    expect(parse(html).template).toBe('<p>@Damage[{0}[fire],{1}[cold]]{2d6 damage for every 2 levels}</p>');
+  });
+
   it('leaves a number that is no flat instance alone', () => {
     const html = '<p>@Damage[2d8[bludgeoning]]{2 actions}</p>';
     expect(parse(html).template).toBe('<p>@Damage[{0}[bludgeoning]]{2 actions}</p>');
@@ -182,6 +207,14 @@ describe('labelEdits', () => {
       { start: 7, end: 11, indexes: [1] },
       { start: 13, end: 16, indexes: [2] },
       { start: 21, end: 24, indexes: [0] }
+    ]);
+  });
+
+  it('reads the number of a DC as no formula', () => {
+    const macro = { restatable: instances('2d6', '20'), whole: true };
+    expect(labelEdits('{DC 20: 2d6 fire and 20 cold}', macro)).toEqual([
+      { start: 8, end: 11, indexes: [0] },
+      { start: 21, end: 23, indexes: [1] }
     ]);
   });
 

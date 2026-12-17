@@ -281,13 +281,28 @@ Fixed after W5 with Mark's approval (2026-12-17), followed by a golden re-record
   descriptions, e.g. blight bomb). A persistent clause now claims only its own span.
 - An empty or missing `@Template` type threw; it now labels as "Area radius".
 
+Position claims and instance-following labels (Mark, 2026-12-17; `5c8f0d9`, `damageLabels.ts`):
+
+- A `@Damage` macro claims its span (body plus `{label}`), as persistent clauses do; text claims are
+  gone. Prose that repeats a macro's formula elsewhere now scales.
+- A label's dice follow the macro's instances. A restated formula becomes that instance's
+  placeholder (`{{0} fire damage}`); a label totalling identical instances becomes a sum placeholder
+  (`{{0+1+2+3+4} damage}`); a label matching neither stays as written. Labels add no scalable values.
+- Instance formulas are replaced at their offset, which repaired four templates corrupt at the old
+  first-occurrence replace (`{{4}}` in Generate Bomb, Reef Rake, Cloak of Gnawing Leaves).
+- The plain renderer fills every occurrence of `{N}` and the sum syntax; old stored templates render
+  unchanged.
+- **Release gate: the stored template grammar changed.** ReignMaker reads the same flags and renders
+  with its vendored copy of the old renderer, which shows `{{0} fire damage}` and
+  `{{0+1+2+3+4} damage}` literally. Re-vendor ReignMaker (or bump the kernel tag) with the next
+  CRISPR release. Decision 2's "no kernel tag bump" no longer holds for this change, and a
+  downgrade below it breaks the same way.
+
 Still open, for Mark:
 
-- `@Damage` macros still claim their formulas by text, so prose anywhere that repeats a macro's
-  formula stays unscaled. Moving to span claims changes 122 more descriptions (104 gain prose
-  values, 4 lose a label value, 14 renumber).
 - A literal `0` term on a multi-term troop line (`@Damage[1d6[slashing],0[cold]]`) still gives a
   NaN benchmark through the zero-width interval in `damageToBenchmark`. No corpus instance.
+- Templates saved before the offset fix keep their corruption until the ability is re-imported.
 
 ## House rules (`CLAUDE.md`)
 
