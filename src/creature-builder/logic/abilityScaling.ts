@@ -8,269 +8,76 @@
  */
 
 import type { SpecialAbility, ScalableValue } from './models';
-import {
-  getStatRangesForLevel,
-  scaleStrikeDamage
-} from './creatureStatTables';
+import { getStatRangesForLevel } from './creatureStatTables';
 import {
   fitTroopLineFormula,
   troopLineFactor,
   TROOP_DAMAGE_TIER,
   type TroopAttackLine
 } from './troopBenchmarks';
+import {
+  dcByLevel,
+  getAbilityDCRange,
+  getFastHealingRange,
+  getPersistentDamageRange,
+  getSpellAttackRange,
+  healingModerateAt,
+  snapHealingValue,
+  type HealingKind
+} from './abilityBenchmarkTables';
+import {
+  damageToBenchmark,
+  dcToBenchmark,
+  formatDiceFormula,
+  healingToBenchmark,
+  parseDiceComponents,
+  parseDiceFormulaAverage,
+  persistentDamageToBenchmark,
+  scaleDamage,
+  scaleDC,
+  scaleHealing,
+  scalePersistentDamage
+} from './abilityBenchmarks';
+import {
+  DAMAGE_TYPES,
+  extractDamageInstance,
+  extractLevelDerivedDiceInstance,
+  formulaAverage,
+  splitTopLevel
+} from './levelExpression';
+import { literalDamageDice, type RuleLike } from './abilityRules';
 
-// ============================================================================
-// ABILITY DC AND SPELL ATTACK TABLES
-// From PF2e Building Creatures rules - 3 benchmark system
-// ============================================================================
-
-interface AbilityDCRange {
-  moderate: number;
-  high: number;
-  extreme: number;
-}
-
-interface SpellAttackRange {
-  moderate: number;
-  high: number;
-  extreme: number;
-}
-
-type CreatureLevel = -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
-
-const ABILITY_DC_TABLE: Record<CreatureLevel, AbilityDCRange> = {
-  [-1]: { moderate: 13, high: 16, extreme: 19 },
-  [0]:  { moderate: 13, high: 16, extreme: 19 },
-  [1]:  { moderate: 14, high: 17, extreme: 20 },
-  [2]:  { moderate: 15, high: 18, extreme: 22 },
-  [3]:  { moderate: 17, high: 20, extreme: 23 },
-  [4]:  { moderate: 18, high: 21, extreme: 25 },
-  [5]:  { moderate: 19, high: 22, extreme: 26 },
-  [6]:  { moderate: 21, high: 24, extreme: 27 },
-  [7]:  { moderate: 22, high: 25, extreme: 29 },
-  [8]:  { moderate: 23, high: 26, extreme: 30 },
-  [9]:  { moderate: 25, high: 28, extreme: 32 },
-  [10]: { moderate: 26, high: 29, extreme: 33 },
-  [11]: { moderate: 27, high: 30, extreme: 34 },
-  [12]: { moderate: 29, high: 32, extreme: 36 },
-  [13]: { moderate: 30, high: 33, extreme: 37 },
-  [14]: { moderate: 31, high: 34, extreme: 39 },
-  [15]: { moderate: 33, high: 36, extreme: 40 },
-  [16]: { moderate: 34, high: 37, extreme: 41 },
-  [17]: { moderate: 35, high: 38, extreme: 43 },
-  [18]: { moderate: 37, high: 40, extreme: 44 },
-  [19]: { moderate: 38, high: 41, extreme: 46 },
-  [20]: { moderate: 39, high: 42, extreme: 47 },
-  [21]: { moderate: 41, high: 44, extreme: 48 },
-  [22]: { moderate: 42, high: 45, extreme: 50 },
-  [23]: { moderate: 43, high: 46, extreme: 51 },
-  [24]: { moderate: 45, high: 48, extreme: 52 }
-};
-
-const SPELL_ATTACK_TABLE: Record<CreatureLevel, SpellAttackRange> = {
-  [-1]: { moderate: 5, high: 8, extreme: 11 },
-  [0]:  { moderate: 5, high: 8, extreme: 11 },
-  [1]:  { moderate: 6, high: 9, extreme: 12 },
-  [2]:  { moderate: 7, high: 10, extreme: 14 },
-  [3]:  { moderate: 9, high: 12, extreme: 15 },
-  [4]:  { moderate: 10, high: 13, extreme: 17 },
-  [5]:  { moderate: 11, high: 14, extreme: 18 },
-  [6]:  { moderate: 13, high: 16, extreme: 19 },
-  [7]:  { moderate: 14, high: 17, extreme: 21 },
-  [8]:  { moderate: 15, high: 18, extreme: 22 },
-  [9]:  { moderate: 17, high: 20, extreme: 24 },
-  [10]: { moderate: 18, high: 21, extreme: 25 },
-  [11]: { moderate: 19, high: 22, extreme: 26 },
-  [12]: { moderate: 21, high: 24, extreme: 28 },
-  [13]: { moderate: 22, high: 25, extreme: 29 },
-  [14]: { moderate: 23, high: 26, extreme: 31 },
-  [15]: { moderate: 25, high: 28, extreme: 32 },
-  [16]: { moderate: 26, high: 29, extreme: 33 },
-  [17]: { moderate: 27, high: 30, extreme: 35 },
-  [18]: { moderate: 29, high: 32, extreme: 36 },
-  [19]: { moderate: 30, high: 33, extreme: 38 },
-  [20]: { moderate: 31, high: 34, extreme: 39 },
-  [21]: { moderate: 33, high: 36, extreme: 40 },
-  [22]: { moderate: 34, high: 37, extreme: 42 },
-  [23]: { moderate: 35, high: 38, extreme: 43 },
-  [24]: { moderate: 37, high: 40, extreme: 44 }
-};
-
-// ============================================================================
-// PERSISTENT DAMAGE TABLE
-// Persistent damage scales more slowly than strike damage.
-// Values are dice formulas for low/moderate/high benchmarks.
-// Based on analysis of PF2e monsters across levels.
-// ============================================================================
-
-interface PersistentDamageRange {
-  low: string;      // Low persistent damage
-  moderate: string; // Moderate persistent damage
-  high: string;     // High persistent damage
-}
-
-const PERSISTENT_DAMAGE_TABLE: Record<CreatureLevel, PersistentDamageRange> = {
-  [-1]: { low: '1d4', moderate: '1d4', high: '1d6' },
-  [0]:  { low: '1d4', moderate: '1d4', high: '1d6' },
-  [1]:  { low: '1d4', moderate: '1d6', high: '1d6' },
-  [2]:  { low: '1d4', moderate: '1d6', high: '1d8' },
-  [3]:  { low: '1d6', moderate: '1d6', high: '2d4' },
-  [4]:  { low: '1d6', moderate: '1d8', high: '2d6' },
-  [5]:  { low: '1d6', moderate: '1d8', high: '2d6' },
-  [6]:  { low: '1d6', moderate: '2d4', high: '2d6' },
-  [7]:  { low: '1d6', moderate: '2d6', high: '2d8' },
-  [8]:  { low: '1d8', moderate: '2d6', high: '2d8' },
-  [9]:  { low: '1d8', moderate: '2d6', high: '3d6' },
-  [10]: { low: '2d4', moderate: '2d6', high: '3d6' },
-  [11]: { low: '2d6', moderate: '2d8', high: '3d6' },
-  [12]: { low: '2d6', moderate: '2d8', high: '3d8' },
-  [13]: { low: '2d6', moderate: '3d6', high: '3d8' },
-  [14]: { low: '2d6', moderate: '3d6', high: '4d6' },
-  [15]: { low: '2d8', moderate: '3d6', high: '4d6' },
-  [16]: { low: '2d8', moderate: '3d8', high: '4d6' },
-  [17]: { low: '3d6', moderate: '3d8', high: '4d8' },
-  [18]: { low: '3d6', moderate: '4d6', high: '4d8' },
-  [19]: { low: '3d6', moderate: '4d6', high: '5d6' },
-  [20]: { low: '3d8', moderate: '4d6', high: '5d6' },
-  [21]: { low: '3d8', moderate: '4d8', high: '5d8' },
-  [22]: { low: '4d6', moderate: '4d8', high: '5d8' },
-  [23]: { low: '4d6', moderate: '5d6', high: '6d6' },
-  [24]: { low: '4d8', moderate: '5d6', high: '6d6' }
-};
-
-// ============================================================================
-// FAST HEALING / REGENERATION MODERATE LINES
-// PF2e publishes no benchmark table for either ability, so both moderate lines
-// are fitted to the published bestiary corpus (docs/regeneration-analysis.html):
-//   - fast healing:  0.82 + 0.82×level — the corpus linear trend, adopted exactly
-//   - regeneration:  7 → 34 across levels 0–25 (7 + 1.08×level) — regeneration
-//     runs a full band above fast healing on a large flat base; the two are
-//     different populations and must not share a curve.
-// Low/high bracket the observed spread. 3-benchmark system (low/moderate/high).
-// ============================================================================
-
-export type HealingKind = 'fast-healing' | 'regeneration';
-
-interface FastHealingRange {
-  low: number;
-  moderate: number;
-  high: number;
-}
-
-// Highest regeneration ever printed (Treerazer, L25); nothing scaled should exceed it.
-const REGEN_MAX = 50;
-
-function healingModerateAt(level: number, kind: HealingKind): number {
-  const L = Math.max(-1, Math.min(25, level));
-  return kind === 'regeneration' ? 7 + 1.08 * L : 0.82 + 0.82 * L;
-}
-
-/** Printed regeneration ≥ 10 is (near-)always a multiple of 5 and never exceeds REGEN_MAX. */
-function snapHealingValue(value: number, kind: HealingKind): number {
-  if (kind === 'regeneration') {
-    const v = Math.min(REGEN_MAX, value);
-    if (v >= 10) return Math.round(v / 5) * 5;
-    return Math.max(1, Math.round(v));
-  }
-  return Math.max(1, Math.round(value));
-}
-
-function getFastHealingRange(level: number, kind: HealingKind = 'fast-healing'): FastHealingRange {
-  const mod = healingModerateAt(level, kind);
-  const moderate = Math.max(1, Math.round(mod));
-  const low = Math.max(1, Math.round(0.6 * mod));
-  const high = Math.max(moderate + 1, Math.round((kind === 'regeneration' ? 1.6 : 1.5) * mod));
-  return { low, moderate, high: kind === 'regeneration' ? Math.min(REGEN_MAX, high) : high };
-}
-
-// ============================================================================
-// BENCHMARK VALUES FOR 3-BENCHMARK SYSTEM
-// ============================================================================
-
-/** Scalar values for 3-benchmark system (moderate=0, high=0.5, extreme=1) */
-export const ABILITY_BENCHMARK_VALUES = {
-  moderate: 0,
-  high: 0.5,
-  extreme: 1
-} as const;
-
-// ============================================================================
-// HELPER FUNCTIONS
-// ============================================================================
-
-function getAbilityDCRange(level: number): AbilityDCRange {
-  const clampedLevel = Math.max(-1, Math.min(24, Math.round(level))) as CreatureLevel;
-  return ABILITY_DC_TABLE[clampedLevel];
-}
-
-function getSpellAttackRange(level: number): SpellAttackRange {
-  const clampedLevel = Math.max(-1, Math.min(24, Math.round(level))) as CreatureLevel;
-  return SPELL_ATTACK_TABLE[clampedLevel];
-}
-
-function getPersistentDamageRange(level: number): PersistentDamageRange {
-  const clampedLevel = Math.max(-1, Math.min(24, Math.round(level))) as CreatureLevel;
-  return PERSISTENT_DAMAGE_TABLE[clampedLevel];
-}
-
-/**
- * Interpolate a value in a 3-benchmark range
- * scalar: 0 = moderate, 0.5 = high, 1 = extreme
- */
-function interpolateAbilityValue(scalar: number, range: AbilityDCRange | SpellAttackRange): number {
-  const s = Math.max(0, Math.min(1, scalar));
-
-  if (s <= 0.5) {
-    // Interpolate between moderate and high
-    const t = s / 0.5;
-    return range.moderate + t * (range.high - range.moderate);
-  } else {
-    // Interpolate between high and extreme
-    const t = (s - 0.5) / 0.5;
-    return range.high + t * (range.extreme - range.high);
-  }
-}
-
-/**
- * Convert a value to a scalar in a 3-benchmark range
- * Returns: 0 = moderate, 0.5 = high, 1 = extreme
- */
-function valueToAbilityScalar(value: number, range: AbilityDCRange | SpellAttackRange): number {
-  if (value <= range.moderate) return 0;
-  if (value >= range.extreme) return 1;
-
-  if (value <= range.high) {
-    // Between moderate and high
-    const t = (value - range.moderate) / (range.high - range.moderate);
-    return t * 0.5;
-  } else {
-    // Between high and extreme
-    const t = (value - range.high) / (range.extreme - range.high);
-    return 0.5 + t * 0.5;
-  }
-}
-
-/**
- * Get the benchmark label for a scalar value
- */
-export function getAbilityBenchmarkLabel(scalar: number): 'moderate' | 'high' | 'extreme' {
-  if (scalar < 0.25) return 'moderate';
-  if (scalar < 0.75) return 'high';
-  return 'extreme';
-}
-
-// ============================================================================
-// DAMAGE TYPES (PF2e Remaster)
-// ============================================================================
-
-const DAMAGE_TYPES = [
-  // Physical
-  'bludgeoning', 'piercing', 'slashing', 'bleed',
-  // Energy
-  'acid', 'cold', 'electricity', 'fire', 'force', 'sonic', 'vitality', 'void',
-  // Other
-  'mental', 'poison', 'spirit', 'untyped'
-];
+export {
+  ABILITY_BENCHMARK_VALUES,
+  dcByLevel,
+  getAbilityBenchmarkLabel,
+  type HealingKind
+} from './abilityBenchmarkTables';
+export {
+  damageToBenchmark,
+  dcToBenchmark,
+  formatDiceFormula,
+  getPersistentBenchmarkLabel,
+  healingToBenchmark,
+  parseDiceComponents,
+  parseDiceFormulaAverage,
+  persistentDamageToBenchmark,
+  scaleDamage,
+  scaleDC,
+  scaleHealing,
+  scalePersistentDamage,
+  scaleSpellAttack,
+  spellAttackToBenchmark
+} from './abilityBenchmarks';
+export { evalLevelExpression } from './levelExpression';
+export {
+  buildFastHealingRule,
+  composeFastHealingName,
+  linkDamageDiceRules,
+  readFastHealingRule,
+  setFastHealingRuleValue,
+  type FastHealingRuleData
+} from './abilityRules';
 
 // Prose names a damage category where it would name a type ("an additional 1d6 precision damage").
 const PROSE_DAMAGE_QUALIFIERS = [...DAMAGE_TYPES, 'precision'];
@@ -442,20 +249,6 @@ const DC_SAVES = new Set(['fortitude', 'reflex', 'will']);
 // applied) nudges by 1 roughly every this-many levels from the base — a coarse, honest hint.
 const CONDITION_LEVELS_PER_STEP = 5;
 
-// Official PF2e "Level-Based DCs" table — the standard DC for a task of a given level. The skill-DC
-// guidance shifts the original by this table's level-to-level delta (a fixed medicine/athletics DC
-// is a level-keyed task, not a creature save), so it tracks the table GMs recognise.
-const DC_BY_LEVEL: Record<number, number> = {
-  0: 14, 1: 15, 2: 16, 3: 18, 4: 19, 5: 20, 6: 22, 7: 23, 8: 24, 9: 26, 10: 27, 11: 28, 12: 30,
-  13: 31, 14: 32, 15: 34, 16: 35, 17: 36, 18: 38, 19: 39, 20: 40, 21: 42, 22: 44, 23: 46, 24: 48
-};
-export function dcByLevel(level: number): number {
-  const L = Math.round(level);
-  if (L <= 0) return DC_BY_LEVEL[0];
-  if (L >= 24) return DC_BY_LEVEL[24] + 2 * (L - 24); // extrapolate +2/level past the table
-  return DC_BY_LEVEL[L];
-}
-
 /**
  * Whether a value's recommendation tracks creature level. False for conditions (no benchmark, and a
  * flat value is what GMs want — they're exposed purely so they're editable) and for mundane
@@ -486,219 +279,9 @@ export function getLevelGuidance(sv: ScalableValue, level: number): string {
   return getScaledRecommendation(sv, level);
 }
 
-// Extracts the leading dice/flat formula of a single damage instance, but only when it's a *clean*
-// value — a bare NdM[±B] or flat integer that ends at a `)`, `[`, `,`, `|`, or end. Compound sums
-// like "(2d6 + 4 + (2d6[precision]))" deliberately fail (more expression follows), so we skip them
-// instead of corrupting the macro. Surrounding parens and [type]/[splash]/[precision] brackets are
-// matched outside the capture group so they're preserved when only group 1 is swapped for a placeholder.
-const INSTANCE_FORMULA_PATTERN = /^\(?\s*(\d+d\d+(?:\s*[+-]\s*\d+)?|\d+)\s*(?=$|\)|\[|,|\|)/;
-
 // ============================================================================
 // PUBLIC FUNCTIONS
 // ============================================================================
-
-/**
- * Parse a dice formula and calculate its average damage
- * Handles formulas like "2d6+9", "2d6 + 9", "1d10 - 2"
- */
-export function parseDiceFormulaAverage(formula: string): number {
-  const components = parseDiceComponents(formula);
-  if (!components) return 0;
-  const avgPerDie = (components.die + 1) / 2;
-  return components.count * avgPerDie + components.bonus;
-}
-
-/**
- * Parse a simple dice formula (e.g. "2d6+4", "1d10", "3d8-1") into its structural
- * components. Returns `null` if the formula isn't a simple `NdM[+B]` shape — e.g.
- * compound formulas like "1d6+1d4" or anything with multiple dice terms.
- *
- * Used by the ability editor's structured dice input to initialise its sub-fields.
- */
-export function parseDiceComponents(
-  formula: string
-): { count: number; die: number; bonus: number } | null {
-  const normalized = formula.replace(/\s+/g, '');
-  const match = normalized.match(/^(\d+)d(\d+)([+-]\d+)?$/);
-  if (!match) return null;
-  return {
-    count: parseInt(match[1], 10),
-    die: parseInt(match[2], 10),
-    bonus: match[3] ? parseInt(match[3], 10) : 0
-  };
-}
-
-/**
- * Build a dice formula string from structural components. Omits a `+0` suffix.
- * Count is clamped to ≥1, die to valid PF2e die faces, bonus passed through.
- */
-export function formatDiceFormula(count: number, die: number, bonus: number): string {
-  const safeCount = Math.max(1, Math.floor(count));
-  const safeDie = Math.max(2, Math.floor(die));
-  const base = `${safeCount}d${safeDie}`;
-  if (bonus === 0) return base;
-  return bonus > 0 ? `${base}+${bonus}` : `${base}${bonus}`;
-}
-
-/**
- * Determine the benchmark scalar for a damage value at a given level
- * Uses the 4-benchmark strike damage table, scaled by `factor` (a troop attack line's share of a
- * round — see troopLineFactor; 1 for everything else).
- */
-export function damageToBenchmark(avgDamage: number, level: number, factor = 1): number {
-  const ranges = getStatRangesForLevel(level);
-  const dmgRange = ranges.strikeDamage;
-
-  // Find the closest benchmark based on average damage
-  const benchmarks = [
-    { scalar: 0, avg: dmgRange.low.average * factor },
-    { scalar: 1 / 3, avg: dmgRange.moderate.average * factor },
-    { scalar: 2 / 3, avg: dmgRange.high.average * factor },
-    { scalar: 1, avg: dmgRange.extreme.average * factor }
-  ];
-
-  let closest = benchmarks[0];
-  let closestDiff = Math.abs(avgDamage - closest.avg);
-
-  for (const bm of benchmarks) {
-    const diff = Math.abs(avgDamage - bm.avg);
-    if (diff < closestDiff) {
-      closestDiff = diff;
-      closest = bm;
-    }
-  }
-
-  // If the value is between benchmarks, interpolate
-  for (let i = 0; i < benchmarks.length - 1; i++) {
-    const low = benchmarks[i];
-    const high = benchmarks[i + 1];
-    if (avgDamage >= low.avg && avgDamage <= high.avg) {
-      const t = (avgDamage - low.avg) / (high.avg - low.avg);
-      return low.scalar + t * (high.scalar - low.scalar);
-    }
-  }
-
-  return closest.scalar;
-}
-
-/**
- * Determine the benchmark scalar for a DC value at a given level
- * Uses the 3-benchmark ability DC table (moderate=0, high=0.5, extreme=1)
- */
-export function dcToBenchmark(dc: number, level: number): number {
-  const range = getAbilityDCRange(level);
-  return valueToAbilityScalar(dc, range);
-}
-
-/**
- * Determine the benchmark scalar for a spell attack bonus at a given level
- * Uses the 3-benchmark spell attack table (moderate=0, high=0.5, extreme=1)
- */
-export function spellAttackToBenchmark(bonus: number, level: number): number {
-  const range = getSpellAttackRange(level);
-  return valueToAbilityScalar(bonus, range);
-}
-
-/**
- * Calculate scaled damage formula for a benchmark at a new level
- * Preserves relative damage position by interpolating the target average
- * and adjusting the closest benchmark formula if needed
- */
-export function scaleDamage(benchmark: number, newLevel: number): string {
-  const ranges = getStatRangesForLevel(newLevel);
-  const entry = scaleStrikeDamage(benchmark, ranges.strikeDamage);
-  return entry.formula;
-}
-
-/**
- * Calculate scaled DC for a benchmark at a new level
- */
-export function scaleDC(benchmark: number, newLevel: number): number {
-  const range = getAbilityDCRange(newLevel);
-  return Math.round(interpolateAbilityValue(benchmark, range));
-}
-
-/**
- * Calculate scaled spell attack bonus for a benchmark at a new level
- */
-export function scaleSpellAttack(benchmark: number, newLevel: number): number {
-  const range = getSpellAttackRange(newLevel);
-  return Math.round(interpolateAbilityValue(benchmark, range));
-}
-
-/**
- * Determine the benchmark scalar for persistent damage at a given level
- * Uses a 3-benchmark system (0 = low, 0.5 = moderate, 1 = high)
- */
-export function persistentDamageToBenchmark(avgDamage: number, level: number): number {
-  const range = getPersistentDamageRange(level);
-
-  // Calculate averages for each benchmark
-  const lowAvg = parseDiceFormulaAverage(range.low);
-  const modAvg = parseDiceFormulaAverage(range.moderate);
-  const highAvg = parseDiceFormulaAverage(range.high);
-
-  // Find which benchmark we're closest to
-  if (avgDamage <= lowAvg) return 0;
-  if (avgDamage >= highAvg) return 1;
-
-  if (avgDamage <= modAvg) {
-    // Between low and moderate
-    const t = (avgDamage - lowAvg) / (modAvg - lowAvg);
-    return t * 0.5;
-  } else {
-    // Between moderate and high
-    const t = (avgDamage - modAvg) / (highAvg - modAvg);
-    return 0.5 + t * 0.5;
-  }
-}
-
-/**
- * Calculate scaled persistent damage formula for a benchmark at a new level
- */
-export function scalePersistentDamage(benchmark: number, newLevel: number): string {
-  const range = getPersistentDamageRange(newLevel);
-
-  // Map scalar to benchmark: 0-0.33 = low, 0.33-0.67 = moderate, 0.67-1 = high
-  if (benchmark < 0.33) return range.low;
-  if (benchmark < 0.67) return range.moderate;
-  return range.high;
-}
-
-/**
- * Get the benchmark label for persistent damage
- */
-export function getPersistentBenchmarkLabel(scalar: number): 'low' | 'moderate' | 'high' {
-  if (scalar < 0.33) return 'low';
-  if (scalar < 0.67) return 'moderate';
-  return 'high';
-}
-
-/**
- * Determine the benchmark scalar for a fast-healing / regeneration amount at a given level.
- * Uses a 3-benchmark system (0 = low, 0.5 = moderate, 1 = high).
- */
-export function healingToBenchmark(amount: number, level: number, kind: HealingKind = 'fast-healing'): number {
-  const range = getFastHealingRange(level, kind);
-  if (amount <= range.low) return 0;
-  if (amount >= range.high) return 1;
-  if (amount <= range.moderate) {
-    const t = (amount - range.low) / (range.moderate - range.low);
-    return t * 0.5;
-  }
-  const t = (amount - range.moderate) / (range.high - range.moderate);
-  return 0.5 + t * 0.5;
-}
-
-/**
- * Calculate the scaled fast-healing / regeneration amount for a benchmark at a new level.
- * Maps the scalar to the nearest tier (0-0.33 low, 0.33-0.67 moderate, 0.67-1 high).
- */
-export function scaleHealing(benchmark: number, newLevel: number, kind: HealingKind = 'fast-healing'): number {
-  const range = getFastHealingRange(newLevel, kind);
-  const raw = benchmark < 0.33 ? range.low : benchmark < 0.67 ? range.moderate : range.high;
-  return snapHealingValue(raw, kind);
-}
 
 /**
  * Benchmark tier values per scalable-value type.
@@ -1246,237 +829,6 @@ export interface InlineReportEntry {
 
 export interface ParsedAbilityReport extends ParsedAbility {
   inlines: InlineReportEntry[];
-}
-
-/** Split on `delim`, but only at the top bracket/paren nesting level. */
-function splitTopLevel(s: string, delim: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const c of s) {
-    if (c === '[' || c === '(') depth++;
-    else if (c === ']' || c === ')') depth--;
-    if (c === delim && depth === 0) {
-      out.push(cur);
-      cur = '';
-    } else {
-      cur += c;
-    }
-  }
-  out.push(cur);
-  return out;
-}
-
-/** Average of a dice formula or a flat integer ("7" → 7, "2d6+4" → 11). */
-function formulaAverage(formula: string): number {
-  return /^\s*\d+\s*$/.test(formula) ? parseInt(formula, 10) : parseDiceFormulaAverage(formula);
-}
-
-interface DamageInstance {
-  formula: string;        // the exact substring to swap for a placeholder (e.g. "2d10+10", "7")
-  damageType?: string;
-  persistent: boolean;
-  healing: boolean;       // @Damage[N[healing]] is self-healing, not damage
-}
-
-/**
- * Tokenise a single damage instance (already comma-split) into its scalable leading formula plus
- * type/persistent flags. Returns null when the instance isn't a clean dice/flat value — compound
- * sums and precision/splash arithmetic — so the caller leaves it untouched rather than mangle it.
- */
-function extractDamageInstance(instance: string): DamageInstance | null {
-  const m = instance.match(INSTANCE_FORMULA_PATTERN);
-  if (!m) return null;
-  const tokens = [...instance.matchAll(/\[([^\]]+)\]/g)].flatMap(b =>
-    b[1].split(',').map(t => t.trim().toLowerCase())
-  );
-  return {
-    formula: m[1],
-    persistent: tokens.includes('persistent'),
-    healing: tokens.includes('healing'),
-    damageType: tokens.find(t => DAMAGE_TYPES.includes(t))
-  };
-}
-
-// ============================================================================
-// LEVEL-EXPRESSION EVALUATOR
-// PF2e writes many @Damage dice counts as level-derived expressions —
-// floor(1 + @actor.level/2)d6, ceil(@actor.level/2)d4, (@actor.level)d6. Foundry resolves these
-// against the actor at render time, but the editor has no actor (so @actor.level reads 0 →
-// floor(1) → 1d6) and the count never surfaces as an editable value. We instead evaluate the
-// count at the creature's base level into a concrete NdM. This is a small total arithmetic
-// evaluator: it returns null on anything it doesn't recognise (other @-variables, resolve(),
-// unknown functions), so unhandled forms fall back to being left verbatim — the prior behaviour.
-// ============================================================================
-
-type ExprToken =
-  | { t: 'num'; v: number }
-  | { t: 'level' }
-  | { t: 'ident'; v: string }
-  | { t: 'sym'; v: string };
-
-function tokenizeLevelExpr(expr: string): ExprToken[] | null {
-  const tokens: ExprToken[] = [];
-  let i = 0;
-  while (i < expr.length) {
-    const c = expr[i];
-    if (/\s/.test(c)) { i++; continue; }
-    if (expr.startsWith('@actor.level', i)) { tokens.push({ t: 'level' }); i += '@actor.level'.length; continue; }
-    if (c === '@') return null; // any other @-variable can't be resolved without Foundry
-    if (/[0-9.]/.test(c)) {
-      let j = i + 1;
-      while (j < expr.length && /[0-9.]/.test(expr[j])) j++;
-      const num = Number(expr.slice(i, j));
-      if (!Number.isFinite(num)) return null;
-      tokens.push({ t: 'num', v: num }); i = j; continue;
-    }
-    if (/[a-zA-Z]/.test(c)) {
-      let j = i + 1;
-      while (j < expr.length && /[a-zA-Z]/.test(expr[j])) j++;
-      tokens.push({ t: 'ident', v: expr.slice(i, j).toLowerCase() }); i = j; continue;
-    }
-    if ('+-*/(),'.includes(c)) { tokens.push({ t: 'sym', v: c }); i++; continue; }
-    return null;
-  }
-  return tokens;
-}
-
-const UNARY_FNS: Record<string, (x: number) => number> = {
-  floor: Math.floor, ceil: Math.ceil, round: Math.round, abs: Math.abs
-};
-const COMPARE_FNS: Record<string, (a: number, b: number) => number> = {
-  gte: (a, b) => (a >= b ? 1 : 0), gt: (a, b) => (a > b ? 1 : 0),
-  lte: (a, b) => (a <= b ? 1 : 0), lt: (a, b) => (a < b ? 1 : 0),
-  eq: (a, b) => (a === b ? 1 : 0), ne: (a, b) => (a !== b ? 1 : 0)
-};
-
-/**
- * Evaluate a PF2e level-derived count expression at a concrete level. Supports + - * /,
- * parentheses, @actor.level, the floor/ceil/round/abs unary fns, variadic max/min, the
- * gte/gt/lte/lt/eq/ne comparators, and ternary(cond, then, else). Returns null on any token,
- * function, or arity it doesn't recognise so callers can leave the macro untouched.
- */
-export function evalLevelExpression(expr: string, level: number): number | null {
-  const tokens = tokenizeLevelExpr(expr);
-  if (!tokens) return null;
-  let pos = 0;
-  const fail = Symbol('parse-fail');
-  const peek = (): ExprToken | undefined => tokens[pos];
-  const isSym = (tk: ExprToken | undefined, v: string): boolean => !!tk && tk.t === 'sym' && tk.v === v;
-
-  const applyFn = (name: string, args: number[]): number => {
-    if (name in UNARY_FNS) { if (args.length !== 1) throw fail; return UNARY_FNS[name](args[0]); }
-    if (name in COMPARE_FNS) { if (args.length !== 2) throw fail; return COMPARE_FNS[name](args[0], args[1]); }
-    if (name === 'max') { if (!args.length) throw fail; return Math.max(...args); }
-    if (name === 'min') { if (!args.length) throw fail; return Math.min(...args); }
-    if (name === 'ternary') { if (args.length !== 3) throw fail; return args[0] ? args[1] : args[2]; }
-    throw fail;
-  };
-  const parsePrimary = (): number => {
-    const tk = peek();
-    if (!tk) throw fail;
-    if (tk.t === 'num') { pos++; return tk.v; }
-    if (tk.t === 'level') { pos++; return level; }
-    if (isSym(tk, '-')) { pos++; return -parsePrimary(); }
-    if (isSym(tk, '+')) { pos++; return parsePrimary(); }
-    if (isSym(tk, '(')) {
-      pos++; const v = parseExpr();
-      if (!isSym(peek(), ')')) throw fail;
-      pos++; return v;
-    }
-    if (tk.t === 'ident') {
-      pos++;
-      if (!isSym(peek(), '(')) throw fail;
-      pos++;
-      const args = [parseExpr()];
-      while (isSym(peek(), ',')) { pos++; args.push(parseExpr()); }
-      if (!isSym(peek(), ')')) throw fail;
-      pos++;
-      return applyFn(tk.v, args);
-    }
-    throw fail;
-  };
-  const parseTerm = (): number => {
-    let v = parsePrimary();
-    while (isSym(peek(), '*') || isSym(peek(), '/')) {
-      const op = (peek() as { v: string }).v; pos++;
-      const r = parsePrimary();
-      v = op === '*' ? v * r : v / r;
-    }
-    return v;
-  };
-  function parseExpr(): number {
-    let v = parseTerm();
-    while (isSym(peek(), '+') || isSym(peek(), '-')) {
-      const op = (peek() as { v: string }).v; pos++;
-      const r = parseTerm();
-      v = op === '+' ? v + r : v - r;
-    }
-    return v;
-  }
-
-  try {
-    const v = parseExpr();
-    if (pos !== tokens.length) return null; // trailing tokens — malformed
-    return Number.isFinite(v) ? v : null;
-  } catch (e) {
-    if (e === fail) return null;
-    throw e;
-  }
-}
-
-/**
- * Extract a damage instance whose dice COUNT is a level-derived expression
- * (e.g. "floor(1 + @actor.level/2)d6[void]"). The count is evaluated at `level` to a concrete
- * NdM so it becomes an ordinary, editable, scalable damage value. `matchText` is the exact
- * "<countExpr>dM" substring to swap for the placeholder, leaving any wrapping parens and
- * [type] brackets in the template. Returns null for anything not of this shape.
- */
-function extractLevelDerivedDiceInstance(
-  instance: string,
-  level: number
-): (DamageInstance & { matchText: string }) | null {
-  if (!instance.includes('@actor.level')) return null;
-  const tokens = [...instance.matchAll(/\[([^\]]+)\]/g)].flatMap(b =>
-    b[1].split(',').map(t => t.trim().toLowerCase())
-  );
-
-  const diceRe = /d(\d+)/g;
-  let m: RegExpExecArray | null;
-  while ((m = diceRe.exec(instance)) !== null) {
-    const diceEnd = m.index + m[0].length;
-    const pre = instance.slice(0, m.index);
-    const post = instance.slice(diceEnd);
-    if (!pre.includes('@actor.level')) continue;
-    // The dice must be the whole damage term — only wrap-closing parens and [type] brackets may follow.
-    if (!/^\)*\s*(?:\[[^\]]*\]\s*)*$/.test(post)) continue;
-
-    // Strip the leading wrap parens (those left unclosed within `pre`) so the count alone remains.
-    let depth = 0;
-    for (const c of pre) { if (c === '(') depth++; else if (c === ')') depth--; }
-    if (depth < 0) continue;
-    let start = 0;
-    for (let removed = 0; removed < depth; start++) {
-      if (start >= pre.length) return null;
-      if (pre[start] === '(') removed++;
-      else if (!/\s/.test(pre[start])) return null; // a non-paren before the wrap → not our shape
-    }
-
-    const countExpr = pre.slice(start).trim();
-    if (!countExpr.includes('@actor.level')) continue;
-    const value = evalLevelExpression(countExpr, level);
-    if (value === null) continue;
-
-    const count = Math.max(1, Math.round(value));
-    return {
-      matchText: instance.slice(start, diceEnd),
-      formula: `${count}d${m[1]}`,
-      persistent: tokens.includes('persistent'),
-      healing: tokens.includes('healing'),
-      damageType: tokens.find(t => DAMAGE_TYPES.includes(t))
-    };
-  }
-  return null;
 }
 
 /**
@@ -2116,110 +1468,7 @@ export function processAbilitiesForScaling(
   return abilities.map(ability => processAbilityForScaling(ability, level));
 }
 
-// ============================================================================
-// FAST HEALING / REGENERATION RULE-ELEMENT HELPERS
-// The healing amount lives on a PF2e FastHealing rule element + the item name,
-// not in the description. These pure helpers read/write that shape so the
-// Foundry-coupled services can stay thin.
-// ============================================================================
-
-/** The fields of a PF2e FastHealing rule element this module reads/writes. */
-export interface FastHealingRuleData {
-  key: string;
-  type?: 'fast-healing' | 'regeneration';
-  value: number | string;
-  deactivatedBy?: string[];
-  [extra: string]: unknown;
-}
-
-type RuleLike = Record<string, unknown>;
-
-/**
- * Find the FastHealing rule in an item's `system.rules` and return its kind, numeric value, and
- * deactivation types. `value` is null when the rule's amount is a formula/expression (e.g.
- * `@item.system.badge.value * 3`) — those self-scale in Foundry and must be left untouched.
- */
-export function readFastHealingRule(
-  rules: readonly RuleLike[] | undefined
-): { kind: 'fast-healing' | 'regeneration'; value: number | null; deactivatedBy: string[] } | null {
-  if (!Array.isArray(rules)) return null;
-  const rule = rules.find((r) => r && r.key === 'FastHealing') as FastHealingRuleData | undefined;
-  if (!rule) return null;
-  const kind = rule.type === 'regeneration' ? 'regeneration' : 'fast-healing';
-  const value = typeof rule.value === 'number' && Number.isFinite(rule.value) ? rule.value : null;
-  const deactivatedBy = Array.isArray(rule.deactivatedBy)
-    ? rule.deactivatedBy.filter((t): t is string => typeof t === 'string')
-    : [];
-  return { kind, value, deactivatedBy };
-}
-
-/** Build a fresh FastHealing rule element for a new item. */
-export function buildFastHealingRule(
-  kind: 'fast-healing' | 'regeneration',
-  value: number,
-  deactivatedBy?: string[]
-): FastHealingRuleData {
-  const rule: FastHealingRuleData = { key: 'FastHealing', type: kind, value };
-  if (kind === 'regeneration') rule.deactivatedBy = deactivatedBy ?? [];
-  return rule;
-}
-
-/**
- * Return a copy of `rules` with the FastHealing rule's `value` replaced. If no FastHealing rule is
- * present, appends one built from `kind`/`deactivatedBy` so a creature that gained the ability in the
- * editor still gets a working rule.
- */
-export function setFastHealingRuleValue(
-  rules: readonly RuleLike[] | undefined,
-  value: number,
-  kind: 'fast-healing' | 'regeneration',
-  deactivatedBy?: string[]
-): RuleLike[] {
-  const list = Array.isArray(rules) ? rules.map((r) => ({ ...r })) : [];
-  const existing = list.find((r) => r.key === 'FastHealing');
-  if (existing) {
-    existing.value = value;
-    return list;
-  }
-  list.push(buildFastHealingRule(kind, value, deactivatedBy) as RuleLike);
-  return list;
-}
-
-function literalDamageDice(rule: RuleLike | undefined): string | null {
-  if (!rule || rule.key !== 'DamageDice') return null;
-  const count = typeof rule.diceNumber === 'string' && /^\d+$/.test(rule.diceNumber)
-    ? parseInt(rule.diceNumber, 10)
-    : rule.diceNumber;
-  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) return null;
-  if (typeof rule.dieSize !== 'string' || !/^d\d+$/.test(rule.dieSize)) return null;
-  return `${count}${rule.dieSize}`;
-}
-
-/**
- * Link each DamageDice rule that grants a literal NdM (no formula, no weapon-die default) to the
- * first damage/persistent value whose original dice it repeats. Only unlinked rules are matched,
- * and only against `originalValue`, so a rule a rescale already rewrote keeps its stored link.
- * Returns new value objects where a link was added; the input is not mutated.
- */
-export function linkDamageDiceRules(
-  scalableValues: readonly ScalableValue[],
-  rules: readonly RuleLike[] | undefined
-): ScalableValue[] {
-  const values = scalableValues.map((sv) => ({ ...sv }));
-  if (!Array.isArray(rules)) return values;
-  const linked = new Set(values.flatMap((sv) => sv.damageDiceRules ?? []));
-  rules.forEach((rule, index) => {
-    if (linked.has(index)) return;
-    const dice = literalDamageDice(rule);
-    if (!dice) return;
-    const sv = values.find(
-      (v) => (v.type === 'damage' || v.type === 'persistent') && v.originalValue.replace(/\s+/g, '') === dice
-    );
-    if (sv) sv.damageDiceRules = [...(sv.damageDiceRules ?? []), index];
-  });
-  return values;
-}
-
+// Stays until getEffectiveValue leaves this file: abilityRules.ts must not import the barrel.
 /**
  * Return a copy of `rules` with every linked DamageDice rule carrying its value's dice at `level`,
  * or null when nothing changes. A value whose effective formula carries a flat bonus has no
@@ -2248,16 +1497,6 @@ export function applyDamageDiceRules(
     }
   }
   return changed ? list : null;
-}
-
-/**
- * Compose the display name for a fast-healing/regeneration ability, swapping the amount in.
- * Replaces the first run of digits in the existing name (preserving any localized suffix such as
- * "(Deactivated by Fire or Electricity)"); appends the value when the name carries no number.
- */
-export function composeFastHealingName(currentName: string, value: number | string): string {
-  if (/\d+/.test(currentName)) return currentName.replace(/\d+/, String(value));
-  return `${currentName.trim()} ${value}`;
 }
 
 // ============================================================================

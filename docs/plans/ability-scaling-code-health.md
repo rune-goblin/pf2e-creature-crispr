@@ -211,6 +211,11 @@ final scores, then retire the goal once the next cloud analysis confirms them.
 |---|---|---|---|
 | baseline | `abilityScaling.ts` | 3.04 | 77 functions; `parseAbilityDescription` cc 68 |
 | W0 | `tests/abilityScaling.golden.test.ts` | 8.92 | Dev tool, outside the target; residual cc 9 ×2 and primitive obsession |
+| W1 | `abilityBenchmarkTables.ts` | 10.0 | |
+| W1 | `abilityBenchmarks.ts` | 9.53 | Bumpy road in `damageToBenchmark`; primitive obsession |
+| W1 | `levelExpression.ts` | 7.22 | `parsePrimary` cc 17, `applyFn` 14, `tokenizeLevelExpr` 13; duplication; W4 targets |
+| W1 | `abilityRules.ts` | 9.38 | `literalDamageDice` cc 10 and its complex conditional; W4 targets |
+| W1 | `abilityScaling.ts` | 4.37 | Still holds the tiers, parser, rendering, troop lines and `applyDamageDiceRules` |
 
 ## Non-goals
 

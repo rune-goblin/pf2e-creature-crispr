@@ -15,7 +15,7 @@ export * from './abilityScaling';
 export * from './abilityAudit';
 export * from './troopExport';
 
-// Defined identically in creatureStatTables and abilityScaling; name one explicitly so the
-// star-exports above don't resolve it ambiguously.
+// Defined identically in creatureStatTables and abilityBenchmarks (re-exported by abilityScaling);
+// name one explicitly so the star-exports above don't resolve it ambiguously.
 export { parseDiceFormulaAverage } from './abilityScaling';
 export * from './strikeDamage';
