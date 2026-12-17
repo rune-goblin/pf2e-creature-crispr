@@ -50,17 +50,24 @@ test.describe('Multiselect bulk actions', () => {
     await rows.nth(0).locator('.row-check').click();
     await expect(bulkCount).toHaveText(/1 selected/);
     await expect(win.locator('.creatures-table tbody tr.selected')).toHaveCount(1);
+    await expect(rows.nth(0).locator('.row-check')).toBeChecked();
+    await expect(rows.nth(1).locator('.row-check')).not.toBeChecked();
 
     // Shift+click the third row extends the selection across rows 1–3.
     await rows.nth(2).locator('.row-check').click({ modifiers: ['Shift'] });
     await expect(bulkCount).toHaveText(/3 selected/);
     await expect(win.locator('.creatures-table tbody tr.selected')).toHaveCount(3);
+    for (const i of [0, 1, 2]) await expect(rows.nth(i).locator('.row-check')).toBeChecked();
+    await expect(rows.nth(3).locator('.row-check')).not.toBeChecked();
 
     // Select-all covers every visible row; Clear resets.
     await win.locator('thead .row-check').click();
     await expect(bulkCount).toHaveText(/4 selected/);
+    await expect(win.locator('thead .row-check')).toBeChecked();
+    for (const i of [0, 1, 2, 3]) await expect(rows.nth(i).locator('.row-check')).toBeChecked();
     await win.locator('.bulk-bar .bulk-clear').click();
     await expect(win.locator('.bulk-bar')).toHaveCount(0);
+    await expect(rows.nth(0).locator('.row-check')).not.toBeChecked();
 
     // Re-select all and delete via the dropdown's Delete action.
     await win.locator('thead .row-check').click();

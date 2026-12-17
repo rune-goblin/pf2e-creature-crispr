@@ -12,12 +12,17 @@ import {
   AT_CHECK_MACRO,
   AT_DAMAGE_MACRO,
   AT_TEMPLATE_MACRO,
+  VALUE_PLACEHOLDER,
   parseAbilityDescription
 } from './abilityDescriptionParser';
+import { sumDiceFormulas } from './damageLabels';
 
 // A whole @UUID content link with its {label} (tolerating one nested {placeholder}). Used to keep a
 // condition's value placeholder a plain value — wrapping it in the inline <span> would break the link.
 const AT_UUID_LABEL = /@UUID\[[^\]]+\]\{(?:[^{}]|\{[^}]*\})*\}/gi;
+
+// A @Damage macro (group 1) and its {label} (group 2), tolerating one nested {placeholder}.
+const AT_DAMAGE_WITH_LABEL = new RegExp(`(${AT_DAMAGE_MACRO.source})(\\{(?:[^{}]|\\{[^}]*\\})*\\})`, 'gi');
 
 // There's no PF2e benchmark for condition values; the level-appropriate *guidance* (shown, never
 // applied) nudges by 1 roughly every this-many levels from the base — a coarse, honest hint.
@@ -96,6 +101,25 @@ export function getEffectiveValue(sv: ScalableValue, level: number): string {
   return resolve(sv, level, override);
 }
 
+function indexesOf(indexList: string): string[] {
+  return indexList.split('+');
+}
+
+function placeholdersIn(text: string): RegExpExecArray[] {
+  return [...text.matchAll(VALUE_PLACEHOLDER)];
+}
+
+// What a placeholder's index list ("3", or "0+1+2" for a total) renders as, or undefined when it
+// names a value the ability lacks. A total of dice that no longer share a size has no single
+// formula, so its terms are listed.
+function placeholderText(indexList: string, scalableValues: ScalableValue[], level: number): string | undefined {
+  const values = indexesOf(indexList).map((digits) => scalableValues[Number(digits)]);
+  if (values.some((sv) => sv === undefined)) return undefined;
+  const formulas = values.map((sv) => getEffectiveValue(sv, level));
+  if (formulas.length === 1) return formulas[0];
+  return sumDiceFormulas(formulas) ?? formulas.join(' + ');
+}
+
 /**
  * Render an ability description with scaled values for a given level
  */
@@ -104,14 +128,10 @@ export function renderAbilityDescription(
   scalableValues: ScalableValue[],
   level: number
 ): string {
-  let result = template;
-
-  for (let i = 0; i < scalableValues.length; i++) {
-    const scaledValue = getEffectiveValue(scalableValues[i], level);
-    result = result.replace(`{${i}}`, scaledValue);
-  }
-
-  return result;
+  return template.replace(
+    VALUE_PLACEHOLDER,
+    (placeholder, indexList: string) => placeholderText(indexList, scalableValues, level) ?? placeholder
+  );
 }
 
 // A placeholder inside an @Check/@Damage/@Template macro must stay a plain value: wrapping it in
@@ -124,6 +144,20 @@ function macroRanges(template: string): Array<[number, number]> {
     const re = new RegExp(pattern.source, pattern.flags);
     let m: RegExpExecArray | null;
     while ((m = re.exec(template)) !== null) ranges.push([m.index, m.index + m[0].length]);
+  }
+  return ranges;
+}
+
+// A @Damage {label} placeholder that repeats its macro's own values stays plain as well: Foundry
+// reads the label as text, so a <span> inside it would cut the label off its macro.
+function labelRepeatRanges(template: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (const labelled of template.matchAll(AT_DAMAGE_WITH_LABEL)) {
+    const [, macro, label] = labelled;
+    const own = new Set(placeholdersIn(macro).flatMap((p) => indexesOf(p[1])));
+    const labelStart = labelled.index + macro.length;
+    const repeats = placeholdersIn(label).filter((p) => indexesOf(p[1]).every((i) => own.has(i)));
+    for (const p of repeats) ranges.push([labelStart + p.index, labelStart + p.index + p[0].length]);
   }
   return ranges;
 }
@@ -155,14 +189,15 @@ export function renderAbilityDescriptionHtml(
   level: number,
   activeIndex?: number
 ): string {
-  const macros = macroRanges(template);
-  return template.replace(/\{(\d+)\}/g, (match, digits: string, offset: number) => {
-    const i = Number(digits);
-    const sv = scalableValues[i];
-    if (!sv) return match;
-    const scaledValue = getEffectiveValue(sv, level);
-    if (insideMacro(macros, offset)) return scaledValue;
-    return `<span class="${inlineClasses(sv, activeIndex === i)}" data-scalable-index="${i}">${scaledValue}</span>`;
+  const plain = [...macroRanges(template), ...labelRepeatRanges(template)];
+  return template.replace(VALUE_PLACEHOLDER, (placeholder, indexList: string, offset: number) => {
+    const text = placeholderText(indexList, scalableValues, level);
+    if (text === undefined) return placeholder;
+    // A total names several values, so it has no one stepper to cross-highlight.
+    if (insideMacro(plain, offset) || indexList.includes('+')) return text;
+    const i = Number(indexList);
+    const classes = inlineClasses(scalableValues[i], activeIndex === i);
+    return `<span class="${classes}" data-scalable-index="${i}">${text}</span>`;
   });
 }
 

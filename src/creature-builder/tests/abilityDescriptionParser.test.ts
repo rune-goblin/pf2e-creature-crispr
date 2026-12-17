@@ -26,10 +26,40 @@ describe('state the parser scans share', () => {
     expect(parse(html).template).toBe('<p>@Damage[{0}[fire],{1}[cold],({2})[bleed]]</p>');
   });
 
-  it('leaves a prose formula to the macro that claimed it', () => {
+  it('replaces an instance formula where it stands, whatever digits the macro holds before it', () => {
+    expect(parse('<p>@Damage[1d6[fire]] or @Damage[3d6[cold],(1[splash])[cold]]</p>').template).toBe(
+      '<p>@Damage[{0}[fire]] or @Damage[{1}[cold],({2}[splash])[cold]]</p>'
+    );
+    expect(parse('<p>@Damage[(2d6+1d4)[fire],2[splash]]</p>').template).toBe(
+      '<p>@Damage[(2d6+1d4)[fire],{0}[splash]]</p>'
+    );
+  });
+
+  it('keeps the spacing around an instance it replaces', () => {
+    expect(parse('<p>@Damage[2d6[fire], 2d6[cold] ,(2 )[bleed]|options:area-damage]</p>').template).toBe(
+      '<p>@Damage[{0}[fire], {1}[cold] ,({2} )[bleed]|options:area-damage]</p>'
+    );
+  });
+
+  it('points a label formula at the macro value it restates, and reads no value from the label', () => {
     const html = '<p>@Damage[2d6[fire]]{2d6 fire damage} and 2d8 cold damage</p>';
     expect(originals(html)).toEqual(['damage:2d6', 'damage:2d8']);
-    expect(parse(html).template).toBe('<p>@Damage[{0}[fire]]{2d6 fire damage} and {1} cold damage</p>');
+    expect(parse(html).template).toBe('<p>@Damage[{0}[fire]]{{0} fire damage} and {1} cold damage</p>');
+  });
+
+  it('scales prose that repeats a macro\'s formula outside the macro and its label', () => {
+    const html = '<p>2d6 fire damage at first, @Damage[2d6[fire]]{2d6 fire damage} after, '
+      + 'then 2d6 fire damage each round</p>';
+    expect(originals(html)).toEqual(['damage:2d6', 'damage:2d6', 'damage:2d6']);
+    expect(parse(html).template).toBe(
+      '<p>{1} fire damage at first, @Damage[{0}[fire]]{{0} fire damage} after, then {2} fire damage each round</p>'
+    );
+  });
+
+  it('claims the label of a macro whose formulas it cannot place, so its prose adds no value', () => {
+    const html = '<p>@Damage[2d6[fire]]{7d4 fire damage and 1d4 persistent fire damage}</p>';
+    expect(originals(html)).toEqual(['damage:2d6']);
+    expect(parse(html).template).toBe('<p>@Damage[{0}[fire]]{7d4 fire damage and 1d4 persistent fire damage}</p>');
   });
 
   it('scales prose that repeats a persistent clause\'s formula as direct damage', () => {

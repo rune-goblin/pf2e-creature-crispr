@@ -96,6 +96,31 @@ describe('special ability drag transfer', () => {
     expect(back.descriptionTemplate).toBe(parsed.template);
   });
 
+  it('exports a labelled @Damage with the label following its rescaled macro, and restores the template', () => {
+    const description = '<p>@Damage[2d8[acid],2d8[cold]|options:area-damage]{4d8 damage}, then '
+      + '@Damage[2d6[fire]]{2d6 fire damage}</p>';
+    const parsed = parseAbilityDescription(description, 5);
+    const ability: SpecialAbility = {
+      id: 'a3',
+      name: 'Storm Burst',
+      description,
+      actionType: 'action',
+      actions: 2,
+      traits: [],
+      descriptionTemplate: parsed.template,
+      scalableValues: parsed.scalableValues
+    };
+
+    const data = composeAbilityItemForExport(ability, 15);
+    expect(data.system.description.value).toBe(
+      '<p>@Damage[5d8[acid],5d8[cold]|options:area-damage]{10d8 damage}, then @Damage[5d6[fire]]{5d6 fire damage}</p>'
+    );
+
+    const back = actionItemToSpecialAbility(asDroppedItem(data), 15);
+    expect(back.descriptionTemplate).toBe(parsed.template);
+    expect(back.scalableValues).toEqual(parsed.scalableValues);
+  });
+
   it('round-trips a regeneration ability via the FastHealing rule + name', () => {
     const regen: SpecialAbility = {
       id: 'r1',

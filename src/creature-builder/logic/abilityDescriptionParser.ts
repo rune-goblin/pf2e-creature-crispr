@@ -5,6 +5,7 @@ import {
   healingToBenchmark,
   persistentDamageToBenchmark
 } from './abilityBenchmarks';
+import { labelEdits, type LabelInstance } from './damageLabels';
 import {
   DAMAGE_TYPES,
   extractDamageInstance,
@@ -51,6 +52,17 @@ const DERIVED_DC_SEGMENT = /^(?:against:|defense:|dc:resolve)/;
 // precision/splash, comma-separated multi-instance, |options flags, @actor.level expressions — so we
 // capture the whole macro and tokenise it in extractDamageInstance rather than match a fixed shape.
 export const AT_DAMAGE_MACRO = /@Damage\[(?:[^\[\]]|\[[^\]]*\])*\]/gi;
+
+// The {label} straight after a macro: the text Foundry shows in place of the formula.
+const MACRO_LABEL = /^\{[^}]*\}/;
+
+// `{3}` stands for one scalable value. `{0+1+2}` stands for the total of several, which a @Damage
+// {label} summing its macro's instances needs. Group 1 holds the index list.
+export const VALUE_PLACEHOLDER = /\{(\d+(?:\+\d+)*)\}/g;
+
+function placeholderFor(indexes: readonly number[]): string {
+  return `{${indexes.join('+')}}`;
+}
 
 // A whole @Template[...] macro. Group 1 is the inner segment list (type:burst|distance:10).
 export const AT_TEMPLATE_MACRO = /@Template\[([^\]]+)\]/gi;
@@ -133,6 +145,10 @@ interface Replacement extends Span {
   text: string;
 }
 
+function spanOf(match: RegExpExecArray): Span {
+  return { start: match.index, end: match.index + match[0].length };
+}
+
 type MatchVisitor = (ctx: ParseContext, match: RegExpExecArray) => void;
 
 /**
@@ -149,13 +165,9 @@ class ParseContext {
   // elsewhere in the prose from being substituted at the wrong occurrence.
   private readonly replacements: Replacement[] = [];
   // What the earlier scans read, for the prose scans after them to skip. An @Damage macro claims
-  // its formulas by text because its {label} restates them. A persistent clause claims only its own
-  // span, so prose that repeats its formula as direct damage still scales. Each @Check claims its start.
-  private readonly claimed = {
-    formulas: new Set<string>(),
-    spans: [] as Span[],
-    checkStarts: new Set<number>()
-  };
+  // itself and its {label}; a persistent clause claims itself. Prose elsewhere that repeats one of
+  // their formulas still scales. Each @Check claims its start.
+  private readonly claimed = { spans: [] as Span[], checkStarts: new Set<number>() };
 
   constructor(description: string, level: number, inlineReport?: InlineReportEntry[]) {
     this.description = description;
@@ -176,7 +188,7 @@ class ParseContext {
 
   /** The placeholder the next recorded value takes. */
   get placeholder(): string {
-    return `{${this.scalableValues.length}}`;
+    return placeholderFor([this.scalableValues.length]);
   }
 
   record(value: ScalableValue): number {
@@ -188,21 +200,17 @@ class ParseContext {
   }
 
   replaceMatch(match: RegExpExecArray, text: string): void {
-    this.replace({ start: match.index, end: match.index + match[0].length, text });
+    this.replace({ ...spanOf(match), text });
   }
 
-  claimFormula(formula: string): void {
-    this.claimed.formulas.add(formula);
+  claimSpan(span: Span): void {
+    this.claimed.spans.push(span);
   }
 
-  claimSpan(match: RegExpExecArray): void {
-    this.claimed.spans.push({ start: match.index, end: match.index + match[0].length });
-  }
-
-  /** Whether a prose damage match restates a value an earlier scan read. Group 1 holds its formula. */
+  /** Whether a prose damage match starts inside a span an earlier scan read. */
   isClaimedDamage(match: RegExpExecArray): boolean {
     const at = match.index;
-    return this.claimed.formulas.has(match[1]) || this.claimed.spans.some((s) => at >= s.start && at < s.end);
+    return this.claimed.spans.some((s) => at >= s.start && at < s.end);
   }
 
   claimCheck(match: RegExpExecArray): void {
@@ -268,10 +276,29 @@ function damageKind(instance: ExtractedInstance): DamageKind {
 
 interface DamageMacroDraft {
   inner: string;
-  templated: string;
+  instanceCount: number;
   matched: boolean;
   plainIndexes: number[];
+  restatable: LabelInstance[];
   account: InlineReportEntry;
+}
+
+/** One comma-separated instance of a macro body. */
+interface MacroInstance {
+  text: string;
+  /** Its offset in the description. */
+  start: number;
+  /** Its place among the macro's instances. */
+  position: number;
+}
+
+function macroInstances(match: RegExpExecArray, inner: string): MacroInstance[] {
+  let start = match.index + '@Damage['.length;
+  return splitTopLevel(splitTopLevel(inner, '|')[0], ',').map((text, position) => {
+    const instance = { text, start, position };
+    start += text.length + 1;
+    return instance;
+  });
 }
 
 function leaveVerbatim(draft: DamageMacroDraft, instance: string): void {
@@ -282,21 +309,23 @@ function leaveVerbatim(draft: DamageMacroDraft, instance: string): void {
 // A clean static instance replaces its own formula; a level-derived dice count
 // (floor(1 + @actor.level/2)d6) is evaluated at this level to a concrete NdM and swaps the whole
 // count expression. Anything else (compound sums, @item expressions) is left verbatim.
-function scanDamageInstance(ctx: ParseContext, draft: DamageMacroDraft, instance: string): void {
-  const stat = extractDamageInstance(instance);
+function scanDamageInstance(ctx: ParseContext, draft: DamageMacroDraft, instance: MacroInstance): void {
+  const stat = extractDamageInstance(instance.text);
   const extracted = stat
     ? { ...stat, matchText: stat.formula }
-    : extractLevelDerivedDiceInstance(instance, ctx.level);
+    : extractLevelDerivedDiceInstance(instance.text, ctx.level);
   if (!extracted) {
-    leaveVerbatim(draft, instance);
+    leaveVerbatim(draft, instance.text);
     return;
   }
 
   const kind = damageKind(extracted);
   const damageType = kind === 'healing' ? undefined : extracted.damageType;
-  draft.templated = draft.templated.replace(extracted.matchText, ctx.placeholder);
-  ctx.claimFormula(extracted.formula);
+  // Replaced at its own offset: an earlier instance of the macro may hold the same digits.
+  const start = instance.start + instance.text.indexOf(extracted.matchText);
+  ctx.replace({ start, end: start + extracted.matchText.length, text: ctx.placeholder });
   const index = ctx.record(damageValue(ctx, kind, { formula: extracted.formula, damageType }));
+  if (stat) draft.restatable.push({ index, formula: stat.formula, position: instance.position });
   if (kind === 'damage') draft.plainIndexes.push(index);
   draft.account.values.push(index);
   draft.matched = true;
@@ -313,6 +342,19 @@ function settleDamageAccount({ account, inner }: DamageMacroDraft): void {
   }
 }
 
+// A captured macro claims itself and its {label}, so no prose scan reads a formula inside either.
+// The label is the text players see: a formula in it takes the placeholder of the value it restates,
+// and so follows that value when the creature is rescaled.
+function claimMacro(ctx: ParseContext, match: RegExpExecArray, draft: DamageMacroDraft): void {
+  const macro = spanOf(match);
+  const label = MACRO_LABEL.exec(ctx.description.slice(macro.end))?.[0] ?? '';
+  const whole = draft.restatable.length === draft.instanceCount;
+  ctx.claimSpan({ start: macro.start, end: macro.end + label.length });
+  for (const edit of labelEdits(label, { restatable: draft.restatable, whole })) {
+    ctx.replace({ start: macro.end + edit.start, end: macro.end + edit.end, text: placeholderFor(edit.indexes) });
+  }
+}
+
 // @Damage macros come first so the template keeps the macro shape. Each macro may hold several
 // comma-separated damage instances (e.g. "5d6[fire],5d6[void]"); we extract a scalable value per
 // instance and substitute only its formula, leaving parens, [type]/[splash]/[precision] brackets
@@ -321,18 +363,18 @@ function settleDamageAccount({ account, inner }: DamageMacroDraft): void {
 function scanDamageMacro(ctx: ParseContext, match: RegExpExecArray): void {
   const macro = match[0];
   const inner = macro.slice('@Damage['.length, -1);
+  const instances = macroInstances(match, inner);
   const draft: DamageMacroDraft = {
     inner,
-    templated: macro,
+    instanceCount: instances.length,
     matched: false,
     plainIndexes: [],
+    restatable: [],
     account: ctx.account({
       kind: 'damage', text: macro, start: match.index, disposition: 'skipped', values: [], leftover: []
     })
   };
-  for (const instance of splitTopLevel(splitTopLevel(inner, '|')[0], ',')) {
-    scanDamageInstance(ctx, draft, instance);
-  }
+  for (const instance of instances) scanDamageInstance(ctx, draft, instance);
 
   // Every plain-damage instance in the macro is part of one troop line: published designers budget
   // the line as a whole and split it across damage types, so the line total is what sits on the
@@ -342,7 +384,7 @@ function scanDamageMacro(ctx: ParseContext, match: RegExpExecArray): void {
   const line = ctx.troopLineAt(match.index);
   if (line !== undefined) ctx.stampLine(draft.plainIndexes, line);
   settleDamageAccount(draft);
-  if (draft.matched) ctx.replaceMatch(match, draft.templated);
+  if (draft.matched) claimMacro(ctx, match, draft);
 }
 
 // Both prose patterns put the formula in group 1 and its damage type in group 2.
@@ -355,7 +397,8 @@ function recordProseFormula(ctx: ParseContext, match: RegExpExecArray, kind: Dam
 // Runs before the plain prose scan, which skips any formula inside a clause claimed here.
 function scanPersistentDamage(ctx: ParseContext, match: RegExpExecArray): void {
   if (!DAMAGE_TYPES.includes(match[2]?.toLowerCase())) return;
-  ctx.claimSpan(match);
+  if (ctx.isClaimedDamage(match)) return;
+  ctx.claimSpan(spanOf(match));
   recordProseFormula(ctx, match, 'persistent');
 }
 
@@ -561,7 +604,7 @@ export function parseAbilityDescription(
 ): ParsedAbility {
   const ctx = new ParseContext(description, level, inlineReport);
   // The order is load-bearing: placeholders number in scan order, and each macro scan claims what
-  // the prose scan after it skips.
+  // the prose scans after it skip.
   ctx.forEachMatch(AT_DAMAGE_MACRO, scanDamageMacro);
   ctx.forEachMatch(PERSISTENT_DAMAGE_PATTERN, scanPersistentDamage);
   scanProseDamage(ctx);

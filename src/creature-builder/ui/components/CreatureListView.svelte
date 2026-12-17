@@ -79,9 +79,9 @@
     anchorIndex = null;
   }
 
-  // preventDefault so the native checkbox toggle can't diverge from our controlled `checked`.
-  function toggleSelection(event: MouseEvent, index: number): void {
-    event.preventDefault();
+  // Don't preventDefault: a cancelled checkbox click reverts `checked` after Svelte's flush, leaving
+  // the box unticked. Let it toggle natively, then force the DOM to match state (shift-range can disagree).
+  function toggleSelection(event: MouseEvent & { currentTarget: HTMLInputElement }, index: number): void {
     const id = filteredCreatures[index]?.actorId;
     if (!id) return;
     if (event.shiftKey && anchorIndex !== null && anchorIndex < filteredCreatures.length) {
@@ -93,16 +93,17 @@
       else selectedIds.add(id);
       anchorIndex = index;
     }
+    event.currentTarget.checked = selectedIds.has(id);
   }
 
-  function toggleSelectAll(event: MouseEvent): void {
-    event.preventDefault();
-    if (allVisibleSelected) {
-      for (const id of visibleIds) selectedIds.delete(id);
-    } else {
-      for (const id of visibleIds) selectedIds.add(id);
+  function toggleSelectAll(event: MouseEvent & { currentTarget: HTMLInputElement }): void {
+    const selectAll = !allVisibleSelected;
+    for (const id of visibleIds) {
+      if (selectAll) selectedIds.add(id);
+      else selectedIds.delete(id);
     }
     anchorIndex = null;
+    event.currentTarget.checked = allVisibleSelected;
   }
 
   function flashRow(actorId: string): void {
@@ -807,12 +808,13 @@
     border-collapse: separate;
     border-spacing: 0;
     font-size: var(--font-md);
+    // Foundry core stripes `table tbody tr:nth-child(even)` with this var (default 10% white).
+    --table-row-color-even: rgba(255, 255, 255, 0.05);
 
     th,
     td {
       padding: var(--space-12) var(--space-16);
       text-align: left;
-      border-bottom: 1px solid var(--border-subtle);
 
       &.center {
         text-align: center;
