@@ -5,6 +5,8 @@ Notable changes to **PF2E Creature CRISPR**. Format follows
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-18
+
 ### Added
 
 - **`pf2e-creature-crispr/logic` package entry.** The pure creature kernel as TypeScript source, for a
