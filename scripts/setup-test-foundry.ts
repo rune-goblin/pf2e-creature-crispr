@@ -73,19 +73,23 @@ function removePath(p: string): void {
   else rmSync(p, { recursive: true, force: true });
 }
 
-// Stage into a sibling then swap, so an interrupted clone can't leave a half-populated tree
-// that later boots would treat as complete.
+// Stage into a sibling, then swap by renames and delete the old tree last. An interrupt at any
+// point leaves `dest` either whole or absent: a half-deleted pf2e makes Foundry hang at "Loading
+// Package Data" on the first missing pack, with no error.
 function cloneTree(src: string, dest: string): void {
   const staging = `${dest}.staging`;
+  const retired = `${dest}.retired`;
   removePath(staging);
+  removePath(retired);
   try {
     execFileSync('cp', [...cloneArgs(), src, staging], { stdio: 'pipe' });
   } catch {
     // A CoW-capable filesystem is an optimisation, not a requirement.
     execFileSync('cp', ['-R', '-p', src, staging], { stdio: 'pipe' });
   }
-  removePath(dest);
+  if (lstatSync(dest, { throwIfNoEntry: false })) renameSync(dest, retired);
   renameSync(staging, dest);
+  removePath(retired);
 }
 
 function humanSize(dir: string): string {
