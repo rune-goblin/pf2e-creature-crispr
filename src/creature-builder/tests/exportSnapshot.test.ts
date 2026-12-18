@@ -36,11 +36,13 @@ function stubGameActor(cfg: FakeActorConfig): void {
         weaknesses: cfg.weaknesses ?? [],
         resistances: cfg.resistances ?? [],
         immunities: cfg.immunities ?? []
-      },
-      perception: { senses: cfg.senses ?? [] }
+      }
     },
     _source: {
-      system: { attributes: { speed: cfg.speed ?? { value: 35, otherSpeeds: [] } } }
+      system: {
+        attributes: { speed: cfg.speed ?? { value: 35, otherSpeeds: [] } },
+        perception: { senses: cfg.senses ?? [] }
+      }
     },
     // No CRISPR flag → snapshot falls back to default benchmarks, which is fine for this test.
     getFlag: () => undefined

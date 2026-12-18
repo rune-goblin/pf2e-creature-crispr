@@ -229,10 +229,13 @@ export function getLanguagesFromActor(actorRef: ActorRef): string[] {
   return Array.isArray(languages) ? [...languages] : [];
 }
 
-/** Get senses from an actor's `system.perception.senses`, dropping empty acuity/range. */
+/**
+ * Get the actor's authored senses, dropping empty acuity/range. Read from the source: prepared
+ * senses carry pf2e's default acuity ("precise" on low-light vision), which a save would store.
+ */
 export function getSensesFromActor(actorRef: ActorRef): CreatureSense[] {
   const actor = resolveActor(actorRef) as NPCPF2e | undefined;
-  const raw = (actor?.system?.perception as { senses?: Array<{ type?: string; acuity?: string; range?: number | null }> } | undefined)?.senses ?? [];
+  const raw = (actor?._source?.system?.perception as { senses?: Array<{ type?: string; acuity?: string; range?: number | null }> } | undefined)?.senses ?? [];
   const out: CreatureSense[] = [];
   for (const s of raw) {
     if (!s.type) continue;

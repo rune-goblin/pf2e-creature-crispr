@@ -8,7 +8,14 @@ import { requireActor } from './folderManager';
 import { buildActorSystemFromStats, buildIwrSystem, buildSpeedSystem, buildSensesSystem } from './crud';
 import { syncSpellcastingEntriesForLevel } from './spells';
 import { syncAbilityItemsForLevel } from './strikes';
-import { meleeItemToStrike, type MeleeItemView } from './actorQueries';
+import {
+  getImmunitiesFromActor,
+  getResistancesFromActor,
+  getSensesFromActor,
+  getWeaknessesFromActor,
+  meleeItemToStrike,
+  type MeleeItemView
+} from './actorQueries';
 import { strikeBenchmarkFlag, replaceValue } from './strikeItemBuilder';
 import { composeDamageRolls, type DamageRollSource } from '../logic/strikeDamage';
 import { CREATURE_FLAG, CREATURE_DATA_KEY, ITEM_BENCHMARK_KEY } from './constants';
@@ -67,8 +74,23 @@ export async function updateCreature(
     : oldValue === oldMax ? stats.hp : Math.min(oldValue, stats.hp);
   actorUpdate.system.attributes.hp = { value: hpValue, max: stats.hp };
 
+  // The editor reads these from the prepared actor, where pf2e fills in values the source omits
+  // (empty IWR lists, a "precise" sense acuity). Each is written only when it differs from that
+  // reading, so a save without edits stores none of pf2e's defaults.
+  const current = {
+    creatureType: (actor.system?.details as { creatureType?: string }).creatureType || 'creature',
+    senses: buildSensesSystem(getSensesFromActor(actor)),
+    iwr: buildIwrSystem({
+      immunities: getImmunitiesFromActor(actor),
+      resistances: getResistancesFromActor(actor),
+      weaknesses: getWeaknessesFromActor(actor)
+    })
+  };
+
   if (updates.name) actorUpdate.name = updates.name;
-  if (updates.creatureType) actorUpdate.system.details.creatureType = updates.creatureType;
+  if (updates.creatureType && updates.creatureType !== current.creatureType) {
+    actorUpdate.system.details.creatureType = updates.creatureType;
+  }
   if (updates.size) actorUpdate.system.traits = { size: { value: sizeToPf2e(updates.size) } };
   if (updates.traits) {
     actorUpdate.system.traits = actorUpdate.system.traits || {};
@@ -76,11 +98,15 @@ export async function updateCreature(
   }
   if (updates.languages) actorUpdate.system.details.languages = { value: updates.languages };
   if (updates.speeds) actorUpdate.system.attributes.speed = buildSpeedSystem(updates.speeds);
-  if (updates.senses) actorUpdate.system.perception.senses = buildSensesSystem(updates.senses);
+  if (updates.senses) {
+    const senses = buildSensesSystem(updates.senses);
+    if (!deepEqual(senses, current.senses)) actorUpdate.system.perception.senses = senses;
+  }
   if (updates.portraitImage) actorUpdate.img = updates.portraitImage;
   if (updates.tokenImage) actorUpdate.prototypeToken = { texture: { src: updates.tokenImage } };
-  if (updates.immunities || updates.resistances || updates.weaknesses) {
-    Object.assign(actorUpdate.system.attributes, buildIwrSystem(updates));
+  const iwr = buildIwrSystem(updates);
+  for (const key of ['immunities', 'resistances', 'weaknesses'] as const) {
+    if (updates[key] && !deepEqual(iwr[key], current.iwr[key])) actorUpdate.system.attributes[key] = iwr[key];
   }
 
   await actor.update(actorUpdate);

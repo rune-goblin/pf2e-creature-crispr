@@ -100,4 +100,45 @@ test.describe('export round-trip fidelity', () => {
 
     expect(after).toEqual(before);
   });
+
+  test('a headless save writes the senses, resistances and creature type it edits, and only those', async ({ gmPage }) => {
+    const { id, source } = await gmPage.evaluate(
+      async ({ uuid, mod }) => {
+        const w = window as any;
+        const api = w.game.modules.get(mod).api;
+        const id = await api.importCreatureFromCompendium(uuid);
+
+        const creature = api.getEditableCreature(id);
+        creature.senses = [...creature.senses, { type: 'darkvision' }];
+        creature.resistances = [{ type: 'fire', value: 5 }];
+        creature.creatureType = 'animal';
+        await api.saveEditableCreature(creature);
+
+        const src = w.game.actors.get(id)._source.system;
+        return {
+          id,
+          source: {
+            senses: src.perception.senses,
+            resistances: src.attributes.resistances,
+            immunities: src.attributes.immunities,
+            weaknesses: src.attributes.weaknesses,
+            creatureType: src.details.creatureType
+          }
+        };
+      },
+      { uuid: DIRE_WOLF, mod: MODULE_ID }
+    );
+    trash.push(id);
+
+    // The Dire Wolf's source: low-light vision and imprecise scent 30, no IWR.
+    expect(source.senses).toEqual([
+      { type: 'low-light-vision' },
+      { type: 'scent', acuity: 'imprecise', range: 30 },
+      { type: 'darkvision' }
+    ]);
+    expect(source.resistances).toEqual([{ type: 'fire', value: 5 }]);
+    expect(source.immunities).toBeUndefined();
+    expect(source.weaknesses).toBeUndefined();
+    expect(source.creatureType).toBe('animal');
+  });
 });

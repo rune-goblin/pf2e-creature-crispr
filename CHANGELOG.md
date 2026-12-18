@@ -5,6 +5,14 @@ Notable changes to **PF2E Creature CRISPR**. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A save without edits writes nothing new.** The editor reads IWR and senses from the prepared
+  actor, where pf2e fills in values the source omits, and every save stored them: empty IWR lists,
+  a "precise" acuity on low-light vision, and CRISPR's own `creatureType`. Each is now written only
+  when it differs from the actor's current value, and senses are read from the source. Editing one
+  IWR list no longer writes empty versions of the other two.
+
 ## [0.14.0] — 2026-12-18
 
 ### Added
