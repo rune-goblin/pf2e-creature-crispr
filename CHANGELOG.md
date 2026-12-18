@@ -5,6 +5,13 @@ Notable changes to **PF2E Creature CRISPR**. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`pf2e-creature-crispr/logic` package entry.** The pure creature kernel as TypeScript source, for a
+  consumer's dev tools and tests. Shipped code keeps to the runtime API.
+- **Damage on curve over an authored troop corpus.** A unit test snaps ReignMaker's 63 shipped troop
+  attack actions and re-audits them; every judged line lands on the troop tier.
+
 ## [0.15.0] — 2026-12-18
 
 ### Changed

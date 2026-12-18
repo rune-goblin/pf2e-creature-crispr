@@ -1,5 +1,6 @@
-// The kernel's surface inside CRISPR. Everything reachable stays Foundry-free (logicPurity.test.ts).
-// Consumers get types from api.ts (the package's `./api` entry) and behaviour from the runtime API.
+// The kernel's surface, and the package's `./logic` entry. Everything reachable stays Foundry-free
+// (logicPurity.test.ts). A module's shipped code takes types from `./api` and behaviour from the runtime
+// API; its dev tools and tests may import this entry as TypeScript source.
 export * from './models';
 export * from './editableCreature';
 export * from './contracts';

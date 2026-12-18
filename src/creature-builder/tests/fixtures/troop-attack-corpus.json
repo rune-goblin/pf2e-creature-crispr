@@ -1,0 +1,380 @@
+[
+  {
+    "troop": "bandit-irregulars",
+    "level": 7,
+    "name": "Launch Slings! [Salvo]",
+    "description": "<p>The bandits draw or reload their slings, then launch a volley of sling bullets. This is a @Template[burst|distance:10] within 50 feet that deals @Damage[(2d6+4)[bludgeoning]|options:area-damage] damage with a @Check[reflex|dc:22|basic|options:area-effect] save. When the troop is reduced to 2 or fewer segments, this area decreases to a @Template[burst|distance:5].</p>"
+  },
+  {
+    "troop": "bandit-irregulars",
+    "level": 7,
+    "name": "Ragged Charge [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The bandits make a coordinated attack with their axes against each enemy in a @Template[emanation|distance:5] with a @Check[reflex|dc:22|basic|options:area-effect] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(1d6+3)[slashing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d6+9)[slashing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d6+9)[slashing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "basic-cavalry",
+    "level": 7,
+    "name": "Join the Fray [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The heavy cavalry swing flails at each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:22|basic|options:area-effect] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(1d6+3)[bludgeoning]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d6+7)[bludgeoning]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d6+10)[bludgeoning]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "basic-infantry",
+    "level": 6,
+    "name": "Bolt Salvo [Salvo]",
+    "description": "<p>The line infantry draws, loads, and shoots a salvo from their crossbows. The salvo is a @Template[type:burst|distance:10] within 120 feet that deals @Damage[2d8[piercing]|options:area-damage] damage (@Check[reflex|dc:21|basic|options:area-effect] save). When the line infantry is reduced to 2 or fewer segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "basic-infantry",
+    "level": 6,
+    "name": "Hack and Slash [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The line infantry lays into each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:21|basic|options:area-effect] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(1d6+2)[slashing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d6+7)[slashing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d6+10)[slashing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "basic-skirmishers",
+    "level": 8,
+    "name": "Harried Attack [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The scouts engage in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:24|basic|options:area-effect] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(1d8+3)[slashing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d8+6)[slashing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d8+9)[slashing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "basic-skirmishers",
+    "level": 8,
+    "name": "Longbow Barrage [Salvo]",
+    "description": "<p>The scouts draw or reload their longbows, then send forth a flurry of arrows. This barrage is a @Template[type:burst|distance:10] within 100 feet that deals @Damage[3d8[piercing]|options:area-damage] damage with a @Check[reflex|dc:24|basic|options:area-effect] save. If the scouts are @UUID[Compendium.pf2e.conditionitems.Item.iU0fEDdBp3rXpTMC]{Hidden} or undetected, this deals an additional 2d6 precision damage. When the troop is reduced to 2 or fewer segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "berserkers",
+    "level": 12,
+    "name": "Battle Axe Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:29|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d8+4)[slashing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[5d8[slashing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(6d8+3)[slashing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "berserkers",
+    "level": 12,
+    "name": "Hatchet Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 30 feet that deals @Damage[(5d6+2)[slashing]|options:area-damage] damage with a @Check[reflex|dc:29|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "bog-strider-scouts",
+    "level": 10,
+    "name": "Spear Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:26|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[2d6[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(5d6+2)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(7d6+2)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "bog-strider-scouts",
+    "level": 10,
+    "name": "Spear Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 30 feet that deals @Damage[(4d6+3)[piercing]|options:area-damage] damage with a @Check[reflex|dc:26|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "centaur-scouts",
+    "level": 8,
+    "name": "Spear Charge [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:23|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[1d10[bludgeoning]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[3d10[bludgeoning]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[4d10[bludgeoning]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "centaur-scouts",
+    "level": 8,
+    "name": "Spear Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 30 feet that deals @Damage[4d6[piercing]|options:area-damage] damage with a @Check[reflex|dc:23|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "clanish-warband",
+    "level": 10,
+    "name": "Iron Rain [Salvo]",
+    "description": "<p>The orc raiders launch a multitude of javelins at foes in a deadly volley. This volley is a @Template[type:burst|distance:10] within 30 feet that deals @Damage[5d6[piercing]|options:area-damage] damage with a @Check[reflex|dc:26|basic|options:area-effect] save. When the orc raiding party is reduced to 2 or fewer segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "clanish-warband",
+    "level": 10,
+    "name": "Rip Them Up [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The orc raiders batter all enemies in a @Template[type:emanation|distance:5] with coordinated knuckle dagger strikes (@Check[reflex|dc:26|basic|options:area-effect] save). The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(2d6+2)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(5d6+3)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(8d6+2)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "dire-wolves",
+    "level": 8,
+    "name": "Gnashing Teeth [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:10], with a @Check[reflex|dc:23|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[1d10[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[3d10[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[4d10[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "dwarf-battalion",
+    "level": 6,
+    "name": "Bombing Barrage [Salvo]",
+    "description": "<p>The dwarf battalion draws alchemical bombs, then hurls them at distant foes. This volley is a @Template[type:burst|distance:10] within 60 feet that deals @Damage[3d6[@item.flags.system.rulesSelections.bombingBarrage]|options:area-damage] damage with a @Check[reflex|dc:21|basic|options:area-effect] save. The damage is either acid, fire, or electricity damage, depending on which type of bombs the battalion used. When the dwarf battalion is reduced to 2 or fewer segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "dwarf-battalion",
+    "level": 6,
+    "name": "Coordinated Pummel [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The dwarf battalion unleashes a storm of warhammer blows against each enemy in a @Template[type:emanation|distance:5] (@Check[reflex|dc:21|basic|options:area-effect] save). The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[1d8[bludgeoning]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d8+5)[bludgeoning]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d8+5)[bludgeoning]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "engineering-corps",
+    "level": 6,
+    "name": "Arbalest Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 100 feet that deals @Damage[2d10[piercing]|options:area-damage] damage with a @Check[reflex|dc:21|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "engineering-corps",
+    "level": 6,
+    "name": "Heavy Wrench Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:21|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d6+1)[bludgeoning]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[4d6[bludgeoning]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(5d6+1)[bludgeoning]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "fey-host",
+    "level": 16,
+    "name": "Horns Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:34|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d12+3)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(4d12+2)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(5d12+5)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "fey-host",
+    "level": 16,
+    "name": "Living Bow Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 100 feet that deals @Damage[(5d8+1)[piercing]|options:area-damage] damage with a @Check[reflex|dc:34|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "frog-riders",
+    "level": 10,
+    "name": "Javelin Barrage [Salvo]",
+    "description": "<p>The dreadknot draws javelins and launches a coordinated barrage. This barrage is a @Template[type:burst|distance:10] within 30 feet that deals @Damage[4d6[piercing]|options:area-damage] damage (@Check[reflex|dc:26|basic|options:area-effect] save). When the dreadknot is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "frog-riders",
+    "level": 10,
+    "name": "Lance Charge [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The boggard dreadknot pummels each enemy in a @Template[type:emanation|distance:5] with their clubs, with a @Check[reflex|dc:26|basic|options:area-effect] save. The damage dealt depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[2d6[bludgeoning]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(3d6+10)[bludgeoning]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(4d6+13)[bludgeoning]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "frost-giant-warriors",
+    "level": 14,
+    "name": "Greataxe Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:10], with a @Check[reflex|dc:31|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d12+3)[slashing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[4d12[slashing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(5d12+2)[slashing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "frost-giant-warriors",
+    "level": 14,
+    "name": "Icicle Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 120 feet that deals @Damage[(4d8+4)[piercing]|options:area-damage] damage with a @Check[reflex|dc:31|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "giant-mammoth-riders",
+    "level": 15,
+    "name": "Tusk Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:10], with a @Check[reflex|dc:33|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(2d8+1)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[6d8[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[8d8[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "goblin-bombardiers",
+    "level": 7,
+    "name": "Bomb Barrage [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 30 feet that deals @Damage[(3d6+2)[acid]|options:area-damage] damage with a @Check[reflex|dc:22|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "goblin-bombardiers",
+    "level": 7,
+    "name": "Ferocious Fangs [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:22|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[2d4[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(4d4+5)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(4d4+10)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "goblin-wolf-riders",
+    "level": 6,
+    "name": "Biting [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:21|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d6+1)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[4d6[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(5d6+1)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "kobold-warriors",
+    "level": 3,
+    "name": "Sling Barrage [Salvo]",
+    "description": "<p>The kobolds draw their slings, then launch a ranged barrage of stones. This barrage is a @Template[type:burst|distance:10] within 50 feet that deals @Damage[2d4+1[bludgeoning]|options:area-damage] damage with a @Check[reflex|dc:17|basic|options:area-effect] save. When the squad is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "kobold-warriors",
+    "level": 3,
+    "name": "Spear Jabs [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The kobold trap squad engages in a coordinated melee attack against all enemies in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:17|basic|options:area-effect] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[1d6[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d6+2)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d6+1)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "lizardfolk-defenders",
+    "level": 5,
+    "name": "Flail Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:19|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d6+1)[bludgeoning]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(3d6+2)[bludgeoning]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(4d6+2)[bludgeoning]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "lizardfolk-defenders",
+    "level": 5,
+    "name": "Javelin Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 30 feet that deals @Damage[3d6[piercing]|options:area-damage] damage with a @Check[reflex|dc:19|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "logging-crew",
+    "level": 4,
+    "name": "Hurl Axes [Salvo]",
+    "description": "<p>The loggers draw their hatchets, then launch a ranged attack in the form of a volley. This volley is a @Template[burst|distance:10] within 120 feet that deals @Damage[3d6[slashing]|options:area-damage] damage (@Check[reflex|dc:18|basic|options:area-effect] save). When the crew is reduced to 8 or fewer squares, this area decreases to a @Template[burst|distance:5].</p>"
+  },
+  {
+    "troop": "logging-crew",
+    "level": 4,
+    "name": "Tandem Chop [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p>\n<hr>\n<p><strong>Effect</strong> The loggers engage in a coordinated axe attack against each enemy within 10 feet, with a @Check[reflex|dc:19|basic] save. The damage depends on the number of actions expended.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[1d10[slashing]] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(3d6+7)[slashing]] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d6+10)[slashing]] damage</p>"
+  },
+  {
+    "troop": "mammoth-riders",
+    "level": 12,
+    "name": "Tusk Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:10], with a @Check[reflex|dc:29|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d8+4)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[5d8[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(6d8+3)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "mercenary-marauders",
+    "level": 11,
+    "name": "Kukri Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The marauders engage in a coordinated kukri attack against each enemy in a @Template[type:emanation|distance:5] (@Check[reflex|dc:27|basic|options:area-effect] save). The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(2d6)[slashing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(6d6+1)[slashing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(8d6+2)[slashing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "mercenary-marauders",
+    "level": 11,
+    "name": "Shortbow Volley [Salvo]",
+    "description": "<p>The marauders loose a flight of shortbow arrows as a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 60 feet that deals @Damage[4d4+6[piercing]|options:area-damage] damage (@Check[reflex|dc:27|basic|options:area-effect] save). The range increases by 15 feet if the marauders are above their targets. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "mercenary-raiders",
+    "level": 12,
+    "name": "Let 'em Have It! [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The mercenary band engages in a coordinated attack with its wide array of melee weapons against each enemy in a @Template[type:emanation|distance:5] with a @Check[reflex|dc:29|basic|options:area-effect] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(1d8+4)[bludgeoning]|options:area-damage], @Damage[(1d8+4)[piercing]|options:area-damage]{piercing}, or @Damage[(1d8+4)[slashing]|options:area-damage]{slashing}</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(4d8+4)[bludgeoning]|options:area-damage], @Damage[(4d8+4)[piercing]|options:area-damage]{piercing}, or @Damage[(4d8+4)[slashing]|options:area-damage]{slashing}</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(6d8+3)[bludgeoning]|options:area-damage], @Damage[(6d8+3)[piercing]|options:area-damage]{piercing}, or @Damage[(6d8+3)[slashing]|options:area-damage]{slashing}</p>"
+  },
+  {
+    "troop": "mercenary-raiders",
+    "level": 12,
+    "name": "Ready... Fire! [Salvo]",
+    "description": "<p>The mercenary band draws or reloads their bows, crossbows, and slings, then launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 120 feet that deals @Damage[(3d8+3)[piercing]|options:area-damage] or @Damage[(3d8+3)[bludgeoning]|options:area-damage]{bludgeoning} damage with a @Check[reflex|dc:29|basic|options:area-effect] save. When the mercenary band is reduced to 2 or fewer segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "peasant-militia",
+    "level": 5,
+    "name": "Pitchfork Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:10], with a @Check[reflex|dc:19|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d6+1)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(3d6+2)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(4d6+2)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "pixi-swarm",
+    "level": 9,
+    "name": "Rain of Arrows [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 100 feet that deals @Damage[(3d8+2)[piercing]|options:area-damage] damage with a @Check[reflex|dc:25|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "pixi-swarm",
+    "level": 9,
+    "name": "Shortsword Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:25|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d6+3)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(5d6+1)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[7d6[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "ragtag-archers",
+    "level": 6,
+    "name": "Longbow Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 100 feet that deals @Damage[(2d8+2)[piercing]|options:area-damage] damage with a @Check[reflex|dc:21|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "ragtag-archers",
+    "level": 6,
+    "name": "Shortsword Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:21|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d6+1)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[4d6[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(5d6+1)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "sapper-squad",
+    "level": 4,
+    "name": "Fire in the Hole! [Salvo]",
+    "description": "<p>The squad bombards a @Template[type:burst|distance:10] within 30 feet with satchel charges, dealing @Damage[2d6[fire],1d6[bludgeoning]|options:area-damage]{2d6 fire damage and 1d6 bludgeoning damage} to all creatures in the area (@Check[reflex|dc:18|basic] save). On a critical failure, a creature is also @UUID[Compendium.pf2e.conditionitems.Item.9PR9y0bi4JPKnHPR]{Deafened} for 1 round. When the squad is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "sapper-squad",
+    "level": 4,
+    "name": "Pick Assault [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The sapper squad strikes with their picks against enemies in a @Template[type:emanation|distance:5] with a @Check[reflex|dc:18|basic] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[1d6[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d6+4)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(2d6+7)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "shadow-host",
+    "level": 9,
+    "name": "Shadow Hand Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:25|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d6+3)[void]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(5d6+1)[void]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[7d6[void]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "skeleton-infantry",
+    "level": 11,
+    "name": "Hurl Javelins! [Salvo]",
+    "description": "<p>The troop's members throw a volley of javelins. Each creature in a @Template[type:burst|distance:10] within 30 feet of the troop takes @Damage[(2d6+10)[piercing]|options:area-damage] damage (@Check[reflex|dc:27|basic|options:area-effect] save). When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "skeleton-infantry",
+    "level": 11,
+    "name": "Lower Spears! [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The skeletons engage in a coordinated longspear attack against each enemy within @Template[emanation|distance:10]{10 feet} (@Check[reflex|dc:27|basic|options:area-effect] save). The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[2d8[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(3d8+7)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(4d8+7)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "skeleton-mob",
+    "level": 6,
+    "name": "Ossuary Storm [Salvo]",
+    "description": "<p>The skeleton mob hurls skulls and fragments of bone in a @Template[type:burst|distance:10] within 30 feet. This attack deals @Damage[3d6[piercing]|options:area-damage] damage (@Check[reflex|dc:21|basic|options:area-effect] save). When the skeleton mob is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "skeleton-mob",
+    "level": 6,
+    "name": "Rattling Bones [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The skeletons engage using their claws and broken bones to attack each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:21|basic|options:area-effect] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(1d4+1)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d4+7)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d4+10)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "swashbucklers",
+    "level": 9,
+    "name": "Hand Crossbow Volley [Salvo]",
+    "description": "<p>The troop launches a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 60 feet that deals @Damage[(4d6+1)[piercing]|options:area-damage] damage with a @Check[reflex|dc:25|basic|options:area-effect] save. When the troop is reduced to 2 segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "swashbucklers",
+    "level": 9,
+    "name": "Shortsword Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:25|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d6+3)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(5d6+1)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[7d6[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "town-militia",
+    "level": 7,
+    "name": "Shoot Crossbows! [Salvo]",
+    "description": "<p>The city guards draw or reload their crossbows, then launch a ranged attack in the form of a volley. This volley is a @Template[type:burst|distance:10] within 120 feet that deals @Damage[2d8+3[piercing]|options:area-damage] damage with a @Check[reflex|dc:22|basic|options:area-effect] save. When the city guards are reduced to 2 or fewer segments, this area decreases to a @Template[type:burst|distance:5].</p>"
+  },
+  {
+    "troop": "town-militia",
+    "level": 7,
+    "name": "Suppress Resistance [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p>\n<p><strong>Frequency</strong> once per round.</p><hr><p><strong>Effect</strong> The city guards engage in a coordinated melee attack against each enemy within @Template[emanation|distance:10]{10 feet}, with a @Check[reflex|dc:22|basic|options:area-effect] save. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[1d10+2[untyped]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(3d10)[untyped]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(3d10+4)[untyped]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "troll-marauders",
+    "level": 8,
+    "name": "Rip and Tear [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:10], with a @Check[reflex|dc:23|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[1d10[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[3d10[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[4d10[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "veteran-war-priests",
+    "level": 17,
+    "name": "Greatsword Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:35|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d12+4)[slashing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(4d12+3)[slashing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(5d12+6)[slashing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "winter-wolves",
+    "level": 10,
+    "name": "Jaws Flurry [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:26|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[2d6[cold]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(5d6+2)[cold]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(7d6+2)[cold]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "wolf-pack",
+    "level": 6,
+    "name": "Snap and Bite [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><hr><p>The wolves work together to fell their opponents. Each enemy within a @Template[type:emanation|distance:5] attempts a @Check[reflex|dc:21|basic|options:area-effect] save. A creature who is @UUID[Compendium.pf2e.conditionitems.Item.j91X7x0XSomq8d60]{Prone} is @UUID[Compendium.pf2e.conditionitems.Item.i3OJZU2nk64Df3xm]{Clumsy 2} for this attack. The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(1d6+1)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d6+7)[piercing]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">3</span> @Damage[(2d6+11)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "wyvern-flight",
+    "level": 12,
+    "name": "Lance Charge [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">3</span></p><p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The troop engages in a coordinated melee attack against each enemy in a @Template[type:emanation|distance:5], with a @Check[reflex|dc:29|basic|options:area-effect] save. The damage depends on the number of actions.</p><p><span class=\"action-glyph\">1</span> @Damage[(1d12+2)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">2</span> @Damage[(3d12+3)[piercing]|options:area-damage] damage</p><p><span class=\"action-glyph\">3</span> @Damage[(4d12+4)[piercing]|options:area-damage] damage</p>"
+  },
+  {
+    "troop": "zombie-shamblers",
+    "level": 4,
+    "name": "Shambling Onslaught [Battle]",
+    "description": "<p><span class=\"action-glyph\">1</span> to <span class=\"action-glyph\">2</span></p>\n<p><strong>Frequency</strong> once per round</p><hr><p><strong>Effect</strong> The shamblers lash out at any enemies in their squares or within a @Template[type:emanation|distance:5] (@Check[reflex|dc:18|basic] save). The damage depends on the number of actions.</p>\n<p><span class=\"action-glyph\">1</span> @Damage[(2d6+5)[bludgeoning]|options:area-damage] damage</p>\n<p><span class=\"action-glyph\">2</span> @Damage[(2d6+9)[bludgeoning]|options:area-damage] damage</p>"
+  }
+]

@@ -135,6 +135,20 @@ const crispr = game.modules.get('pf2e-creature-crispr')?.api as CrisprApi;
 The entry needs `moduleResolution` `bundler` or `node16`. Pin the same version as your manifest's
 `relationships.requires` minimum, so the types you compile against match the API you call.
 
+### The kernel, for dev tools and tests (`>= 0.16.0`)
+
+`pf2e-creature-crispr/logic` is CRISPR's pure creature kernel (stat tables, benchmark math, ability
+parsing, scaling, rendering, troop rules) as TypeScript source. It is Foundry-free, so a dev page or a
+unit test can call it outside Foundry:
+
+```ts
+import { getStatRangesForLevel, parseAbilityDescription } from 'pf2e-creature-crispr/logic';
+```
+
+Keep it out of shipped code: the runtime API is the contract a running CRISPR honours, while this
+entry is the version your devDependency pins. Your bundler must compile TypeScript from
+`node_modules` (Vite does; in Vitest add the package to `server.deps.inline`).
+
 ---
 
 ## Contracts

@@ -5,6 +5,10 @@
   "exports": {
     "./api": {
       "types": "./src/creature-builder/logic/api.ts"
+    },
+    "./logic": {
+      "types": "./src/creature-builder/logic/index.ts",
+      "default": "./src/creature-builder/logic/index.ts"
     }
   },
   "type": "module",
