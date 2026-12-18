@@ -1,18 +1,7 @@
+import type { BestiaryEntry, BestiaryFilterOptions } from '../logic/api';
+
+export type { BestiaryEntry, BestiaryFilterOptions };
 import { logger } from './logger';
-
-export interface BestiaryEntry {
-  uuid: string;
-  name: string;
-  level: number;
-  remaster: boolean;
-  traits: string[];
-  source: string;
-}
-
-export interface BestiaryFilterOptions {
-  search?: string;
-  includeLegacy?: boolean; // include pre-remaster content (default: false)
-}
 
 /** The compendium index fields requested below; index entries are loosely typed. */
 interface BestiaryIndexEntry {

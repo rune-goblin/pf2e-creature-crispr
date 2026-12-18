@@ -13,8 +13,8 @@ overrides on top).
 
 > Why an API and not a shared component? CRISPR's editor is Svelte 5 (runes/`mount`); a Svelte 4
 > consumer can't compile or mount it. So nothing crosses the boundary except data + this API. The
-> shared **contracts** live in CRISPR's Foundry-free kernel (`src/creature-builder/logic/`) and are
-> meant to be **vendored** by consumers, so you author against the exact types CRISPR uses.
+> **types** are the package's types-only entry, `pf2e-creature-crispr/api` (see "Types"), so you
+> author against the exact types CRISPR uses without shipping any of its code.
 
 ---
 
@@ -79,7 +79,7 @@ landed at `0.8.0` (gate on `>= 0.8.0`); `rescaleActorToLevel`, `importActorFromS
 
 `importActorFromSource` + `getEditableCreature` + `saveEditableCreature` are the **headless twins** of
 the editor: create an actor from a submitted source, read it into a detached kernel creature, mutate it
-with the vendored kernel math, and save it back through the same save target the UI uses — identical
+through the API, and save it back through the same save target the UI uses — identical
 results, no editor window. Loading an actor and saving it with **zero edits changes nothing observable**.
 
 ```ts
@@ -87,7 +87,7 @@ const crispr = game.modules.get('pf2e-creature-crispr')?.api;
 
 const actorId = await crispr.importActorFromSource(submittedNpcSource); // rejects non-npc; strips _id
 const creature = crispr.getEditableCreature(actorId);                   // detached — mutate freely
-creature.level = 12;                                                    // operate with the vendored kernel
+creature.level = 12;                                                    // edit the detached creature
 await crispr.saveEditableCreature(creature);                           // update through the active target
 const source = await crispr.exportActorSource(actorId);                // package the result
 ```
@@ -109,11 +109,33 @@ Registration is global and idempotent (re-registering the same `id` replaces it)
 
 ---
 
+## Types
+
+CRISPR publishes its API's types as a types-only package entry, `pf2e-creature-crispr/api`
+(`src/creature-builder/logic/api.ts`): `CrisprApi` (the object at `module.api`), the contracts, and
+the model types they name. Add CRISPR as a devDependency pinned to the release you require, and
+import with `import type` so nothing from CRISPR enters your bundle:
+
+```jsonc
+// package.json
+"devDependencies": { "pf2e-creature-crispr": "github:rune-goblin/pf2e-creature-crispr#vX.Y.Z" }
+```
+
+```ts
+import type { CrisprApi, CreatureSaveTarget } from 'pf2e-creature-crispr/api';
+
+const crispr = game.modules.get('pf2e-creature-crispr')?.api as CrisprApi;
+```
+
+The entry needs `moduleResolution` `bundler` or `node16`. Pin the same version as your manifest's
+`relationships.requires` minimum, so the types you compile against match the API you call.
+
+---
+
 ## Contracts
 
 These types live in the kernel (`src/creature-builder/logic/contracts.ts`, plus `EditableCreature`
-in `editableCreature.ts`). They are Foundry-free and **vendored** by consumers — never import them
-from CRISPR's runtime; import from your vendored copy of the kernel.
+in `editableCreature.ts`) and reach consumers through the types-only entry (see "Types").
 
 ```ts
 interface CustomAbilityDefinition {
@@ -174,7 +196,7 @@ interface CreatureSaveTarget {
 ```
 
 `EditableCreature`, `CreatureBenchmarks`, `CreatureStats`, and `TroopSize` are kernel types — import
-them from the vendored kernel alongside the contracts. `EditableCreature` carries everything the
+them from `pf2e-creature-crispr/api` alongside the contracts. `EditableCreature` carries everything the
 editor edits (name, level, benchmarks, strikes, special abilities, IWR, speeds, `isTroop`/`troopSize`).
 
 If `loadCreatureData` is omitted (or returns `undefined`), CRISPR back-solves benchmarks from the
@@ -199,8 +221,7 @@ army abilities + a faction-folder save target, and routes its "edit army" button
 ### 1. Map RM's data → `CustomAbilityDefinition[]`
 
 ```ts
-// Import the contract types from RM's vendored copy of the kernel (e.g. src/vendor/crispr-logic).
-import type { AbilityProvider, CustomAbilityDefinition, EditableCreature } from '@/vendor/crispr-logic';
+import type { AbilityProvider, CustomAbilityDefinition, EditableCreature } from 'pf2e-creature-crispr/api';
 import { troopAbilities } from '@/data/troopAbilities'; // RM's existing data
 
 const abilities: CustomAbilityDefinition[] = troopAbilities.map((a) => ({
@@ -239,7 +260,7 @@ const armyProvider: AbilityProvider = {
 ### 3. Implement a save target over RM's faction folders
 
 ```ts
-import type { CreatureSaveTarget } from '@/vendor/crispr-logic';
+import type { CreatureSaveTarget } from 'pf2e-creature-crispr/api';
 
 const armyTarget: CreatureSaveTarget = {
   id: 'reignmaker-army',
@@ -529,7 +550,8 @@ your own `ready` hook sees the API.
 - **Stability.** The contracts are frozen in the kernel and only changed additively; gate on
   `api.version` if you need a minimum.
 - **Single editor window.** The editor store is a singleton — one edit session at a time.
-- **Vendoring, not importing.** Author against your vendored copy of the kernel; do not import from
-  CRISPR's runtime bundle.
+- **Types at build time, behaviour at run time.** Import types from `pf2e-creature-crispr/api` with
+  `import type`; call behaviour on `game.modules.get('pf2e-creature-crispr').api`. Never copy
+  CRISPR's kernel into your module.
 
 For in-flight API work, see `docs/plans/troop-build-api-for-reignmaker.md`.

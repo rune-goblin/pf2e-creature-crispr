@@ -1,12 +1,7 @@
+import type { EditCreatureOptions } from './logic/api';
 import { editorStore } from './editor';
 import { CreatureCrisprApp } from './ui/CreatureCrisprApp';
 import { defaultSaveTarget, setActiveSaveTarget, setActiveProviderFilter, loadCreatureForEdit } from './services';
-
-export interface EditCreatureOptions {
-  actorId?: string; // edit this actor; omitted → start a new creature
-  saveTargetId?: string; // persistence backend; omitted → CRISPR's built-in default
-  abilityProviderIds?: string[]; // providers to surface in the picker; omitted → all registered, [] → none
-}
 
 /**
  * Public entry: bind the editor to a save target + provider filter, then open it editing the given

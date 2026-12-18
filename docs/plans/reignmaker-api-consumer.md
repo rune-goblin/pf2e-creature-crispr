@@ -1,0 +1,29 @@
+# ReignMaker as an API consumer: Phase 0
+
+Status: in progress, 2026-12-18.
+
+ReignMaker stops vendoring `creature-builder/logic` and reaches CRISPR only through
+`game.modules.get('pf2e-creature-crispr').api`, taking CRISPR's types from a tag-pinned GitHub
+devDependency (`import type` only). ReignMaker's side: `pf2e-reignmaker/docs/plans/crispr-as-dependency.md`.
+This plan is Phase 0: everything ReignMaker still computes with the vendored kernel becomes an API call.
+
+## Steps
+
+1. **Types entry.** `logic/api.ts` declares `CrisprApi` (the runtime API's shape) and re-exports
+   the contracts and model types consumers name. `package.json` `exports["./api"].types` points at
+   it. `logic/` purity covers it. `docs/api/README.md` stops telling consumers to vendor.
+2. **Save-target composition.** A target that supplies none of `createActor`/`updateActor`/
+   `cloneActor` gets CRISPR's own writer, placing new and cloned actors in the folder its
+   `folderFor(creature, context)` returns. Supplying some but not all three throws at registration.
+   `onAfterSave` receives a `SaveContext` carrying `sourceActorId` for clones.
+3. **Rescale preview.** The actor readers take a document instead of a world-actor id, so a
+   compendium actor loads as an `EditableCreature`. `previewCreatureAtLevel(actor, level)` runs the
+   rescale computation and returns level, HP, AC and each strike's attack and damage, writing nothing.
+4. **Ability audit.** `auditAbility(description, level)` and `TROOP_TARGET_TIER` on the API.
+5. **Troop export.** `exportActorSource(actorId, { troopExport })` returns the kernel-normalized
+   troop document.
+6. **Release.** Version bump, API docs with version gates, `npm run check`, `npm test`, e2e. The
+   release carries the template-grammar change (`ability-scaling-code-health.md`), so ReignMaker
+   must release against it.
+
+Each step ships with its tests; e2e specs drive the public API in a real world.

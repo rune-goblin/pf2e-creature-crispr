@@ -1,0 +1,11 @@
+// Consumer gate: compiles a file that imports `pf2e-creature-crispr/api` by package name with no
+// ambient types, proving the published types entry resolves and stands alone.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "noEmit": true
+  },
+  "include": ["src/tests/api-consumer/**/*"],
+  "exclude": []
+}

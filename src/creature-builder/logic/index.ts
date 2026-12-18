@@ -1,6 +1,5 @@
-// The kernel's public surface. ReignMaker vendors this folder (as src/vendor/crispr-logic)
-// and consumes the creature math through this barrel — keep everything reachable Foundry-free
-// (enforced by logicPurity.test.ts).
+// The kernel's surface inside CRISPR. Everything reachable stays Foundry-free (logicPurity.test.ts).
+// Consumers get types from api.ts (the package's `./api` entry) and behaviour from the runtime API.
 export * from './models';
 export * from './editableCreature';
 export * from './contracts';
