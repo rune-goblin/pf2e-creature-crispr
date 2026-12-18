@@ -3,12 +3,19 @@
 // `game.modules.get('pf2e-creature-crispr').api`; no CRISPR code enters their bundle.
 import type { AbilityProvider, CreatureSaveTarget, TroopConversionOptions } from './contracts';
 import type { EditableCreature } from './editableCreature';
-import type { TroopSize } from './models';
+import type { DamageModifier, TroopSize } from './models';
+import type { AuditedAbility } from './abilityAudit';
+import type { TierLabel } from './abilityTiers';
+import type { NormalizeTroopExportOptions } from './troopExport';
 
 export type * from './contracts';
 export type * from './editableCreature';
 export type * from './models';
 export type * from './iwrTypes';
+export type * from './abilityAudit';
+export type { TierLabel, TierVerdict } from './abilityTiers';
+export type { TroopAttackLine } from './troopBenchmarks';
+export type { NormalizeTroopExportOptions } from './troopExport';
 
 export interface EditCreatureOptions {
   actorId?: string; // edit this actor; omitted → start a new creature
@@ -29,6 +36,25 @@ export interface BestiaryFilterOptions {
   search?: string;
   includeLegacy?: boolean; // include pre-remaster content (default: false)
 }
+
+export interface CreaturePreviewStrike {
+  name: string;
+  attackBonus: number;
+  damageRolls: { formula: string; damageType: string; category?: string }[];
+}
+
+/** What a rescale to `level` would write, as previewCreatureAtLevel reports it. */
+export interface CreaturePreview {
+  level: number;
+  hp: number;
+  ac: number;
+  strikes: CreaturePreviewStrike[];
+  resistances: DamageModifier[];
+  weaknesses: DamageModifier[];
+}
+
+/** An actor document as Foundry hands it over; typed loosely so the entry stays Foundry-free. */
+export type ActorDocument = { uuid: string; type: string };
 
 export interface CrisprApi {
   version: string;
@@ -60,6 +86,23 @@ export interface CrisprApi {
   // conversion's level bump is once-only and skips already-troop actors, so an imported published
   // troop that should sit at a different level is moved with this.
   rescaleActorToLevel: (actorId: string, level: number, opts?: { saveTargetId?: string }) => Promise<string>;
+  // What rescaleActorToLevel would write, without writing: a world or compendium actor, by document or
+  // UUID, so a picker can show a creature at the level it will be used at before importing it.
+  previewCreatureAtLevel: (
+    actor: ActorDocument | string,
+    level: number,
+    opts?: { saveTargetId?: string }
+  ) => Promise<CreaturePreview>;
+  // The scaling audit of one ability description at `level`: every damage, persistent and healing
+  // line with its tier verdict, every check DC, and anything the parser cannot read.
+  auditAbility: (description: string, level: number) => AuditedAbility;
+  // The tier an on-benchmark troop attack line reads at.
+  troopTargetTier: TierLabel;
   exportActorSource: (actorId: string) => Promise<Record<string, unknown>>;
+  // exportActorSource output → a committed troop-source document: volatile state stripped,
+  // timestamps zeroed, CRISPR's flag canonical, the caller's consumer flags composed in.
+  normalizeTroopExport: (raw: Record<string, unknown>, opts: NormalizeTroopExportOptions) => Record<string, unknown>;
+  // A pf2e size value ('lg', 'huge', …) → the troop size label CRISPR records.
+  troopSizeLabel: (sizeValue: string | undefined) => string | undefined;
   exportActorSourceToFile: (actorId: string) => Promise<void>;
 }

@@ -62,8 +62,13 @@ Reached at `game.modules.get('pf2e-creature-crispr').api` after CRISPR's `ready`
 | `applyTroopToActor` | `(actorId: string, opts?: { troopSize?: TroopSize; formUp?: boolean }) => Promise<string>` | Make a world NPC a PF2e troop (trait + weaknesses + glossary kit only); resolves to the actor id. Idempotent. |
 | `convertActorToTroop` | `(actorId: string, opts?: { providerId?: string; saveTargetId?: string } & TroopConversionOptions) => Promise<string>` | Headless **Convert to Troop**: runs the default engine (level bump, generated sweep/volley, cleared strikes, kit) and saves through a target. The editor button's non-UI twin. |
 | `rescaleActorToLevel` | `(actorId: string, level: number, opts?: { saveTargetId?: string }) => Promise<string>` | Headless level rescale — the editor's level stepper without the UI. Stats recompute from benchmarks; IWR, strikes, abilities, and spells resync at the new level. |
+| `previewCreatureAtLevel` | `(actor: ActorDocument \| string, level: number, opts?: { saveTargetId?: string }) => Promise<CreaturePreview>` | What `rescaleActorToLevel` would write, without writing: level, HP, AC, strikes and IWR for a world or compendium actor, given as a document or UUID. `>= 0.14.0` |
+| `auditAbility` | `(description: string, level: number) => AuditedAbility` | The scaling audit of one ability description at `level`: each damage, persistent and healing line with its tier verdict and benchmark, each check DC, and anything the parser cannot read. `>= 0.14.0` |
+| `troopTargetTier` | `TierLabel` | The tier an on-benchmark troop attack line reads at; compare a judged line's `verdict.label` with it. `>= 0.14.0` |
 | `exportActorSource` | `(actorId: string) => Promise<Record<string, unknown>>` | Full actor source (`actor.toObject()`) for compiling into your own pack. |
 | `exportActorSourceToFile` | `(actorId: string) => Promise<void>` | The same source, written to a JSON file via the save picker. |
+| `normalizeTroopExport` | `(raw: Record<string, unknown>, opts: NormalizeTroopExportOptions) => Record<string, unknown>` | `exportActorSource` output → a committed troop-source document: volatile state stripped, timestamps zeroed, CRISPR's flag canonical, `opts.consumerFlags` composed in, strike benchmarks mirrored into `opts.mirrorBenchmarkScopes`. Pure; throws on a non-troop or non-CRISPR source. `>= 0.14.0` |
+| `troopSizeLabel` | `(sizeValue: string \| undefined) => string \| undefined` | A pf2e size value (`lg`/`huge`/`grg`) → its troop size label; `undefined` for a non-troop size. `>= 0.14.0` |
 
 `searchBestiary`, `importCreatureFromCompendium`, `applyTroopToActor`, `convertActorToTroop`,
 `rescaleActorToLevel`, and the two `exportActorSource*` methods are the **dev-time creature-library**
@@ -406,6 +411,28 @@ const actorId = await crispr.importCreatureFromCompendium(orcRaidingPartyUuid); 
 await crispr.rescaleActorToLevel(actorId, 10);                                  // now level 10
 ```
 
+### `previewCreatureAtLevel(actor, level, opts?)`
+
+Reports what `rescaleActorToLevel(actor, level)` would write, and writes nothing: level (clamped
+−1..24), HP, AC, each strike's attack bonus and damage rolls, and the rescaled resistances and
+weaknesses. It accepts a compendium actor, so a picker can show a creature at the level it will be
+used at before importing it:
+
+```ts
+const preview = await crispr.previewCreatureAtLevel(orcRaidingPartyUuid, 10);
+// { level: 10, hp, ac, strikes: [{ name, attackBonus, damageRolls }], resistances, weaknesses }
+```
+
+Damage formulas come back as CRISPR stores them (`2d8+8`); pf2e spaces them (`2d8 + 8`) when it
+prepares the actor.
+
+### `auditAbility(description, level)` / `troopTargetTier`
+
+Audits one ability's description against the creature benchmarks at `level`. Each damage line
+carries a `verdict` (`low` to `extreme`) and its `benchmark`; a troop attack's lines also carry
+`troopLine`. A line with `judged: false` is shown but cannot be off-tier. Published troop attack
+lines read at `troopTargetTier`, so a judged line at another tier is off the curve.
+
 ### `exportActorSource(actorId)` / `exportActorSourceToFile(actorId)`
 
 `exportActorSource` returns the full actor source (`actor.toObject()`: `system`, `items`,
@@ -416,6 +443,23 @@ picker. This is distinct from the editor's "Export" button, which emits a benchm
 (`exportCreatureToFile`), not packageable source. That snapshot carries the benchmark/stat core plus
 every non-benchmark attribute the editor holds verbatim — `speeds`, `senses`, `languages`, and IWR —
 so a consumer rebuilding from it doesn't silently lose e.g. a creature's Speed.
+
+### `normalizeTroopExport(raw, opts)`
+
+Turns `exportActorSource` output into a document to commit and compile into your own pack. Compose
+your own creature flag from the raw source and pass it as `consumerFlags`; CRISPR performs every
+transformation. A normalized document re-imported with `importActorFromSource`, exported and
+normalized again comes back byte-identical: `importActorFromSource` keeps a source's CRISPR creature
+data (benchmarks, base level, provenance) and back-solves only a source without it (`>= 0.14.0`).
+
+```ts
+const raw = await crispr.exportActorSource(actorId);
+const doc = crispr.normalizeTroopExport(raw, {
+  slug: 'orc-raiding-party',
+  mirrorBenchmarkScopes: ['my-module'],
+  consumerFlags: { 'my-module': { slug: 'orc-raiding-party', troopSize: crispr.troopSizeLabel(raw.system.traits.size.value) } }
+});
+```
 
 ---
 

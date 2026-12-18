@@ -56,6 +56,28 @@ export async function addBenchmarkFlagsToMeleeItems(actor: NPCPF2e, level: numbe
  * Updates benchmark flags and recalculates stats.
  * Also handles adding/removing strikes.
  */
+/**
+ * A loaded strike's attack bonus and damage rolls at `level`, as a save writes them. `attackBonus` is
+ * null when the save keeps the item's bonus: on a same-level save the loaded attack benchmark equals
+ * the recompute bit-for-bit, so skipping the write keeps a bonus the table would clamp (D5).
+ */
+export function strikeValuesAtLevel(
+  strike: CreatureStrike,
+  level: number,
+  existingRolls: Record<string, DamageRollSource>,
+  levelChanged: boolean
+): { attackBonus: number | null; composed: ReturnType<typeof composeDamageRolls> } {
+  const attackUnedited =
+    !levelChanged && strike.attackBenchmark === statToScalar4(strike.attackBonus, getStatRangesForLevel(level).strikeAttack);
+  return {
+    attackBonus: attackUnedited
+      ? null
+      : calculateStrikeStats(level, strike.attackBenchmark, strike.damageBenchmark).attackBonus,
+    // Damage rolls are written only when they differ, so an unedited strike keeps off-table formulas.
+    composed: composeDamageRolls(strike, level, existingRolls)
+  };
+}
+
 export async function updateMeleeItems(
   actorId: string,
   strikes: CreatureStrike[],
@@ -91,20 +113,11 @@ export async function updateMeleeItems(
   }
 
   if (toUpdate.length > 0) {
-    const ranges = getStatRangesForLevel(level);
-
     const updates = toUpdate.map(source => {
       const existingItem = existingItems.find((i) => i.id === source.id);
       const existingRolls = (existingItem?.system?.damageRolls ?? {}) as Record<string, DamageRollSource>;
       const strike = cloneStrike(source);
-
-      // Preserve-when-unedited (D5): the loaded attack benchmark equals the recompute bit-for-bit on a
-      // same-level no-edit save, so skipping the write keeps a bonus the table would clamp.
-      const attackUnedited = !levelChanged &&
-        strike.attackBenchmark === statToScalar4(strike.attackBonus, ranges.strikeAttack);
-
-      // Damage rolls are written only when they differ, so an unedited strike keeps off-table formulas.
-      const composed = composeDamageRolls(strike, level, existingRolls);
+      const { attackBonus, composed } = strikeValuesAtLevel(strike, level, existingRolls, levelChanged);
 
       const update: EmbeddedDocumentUpdateData = {
         _id: strike.id!, // toUpdate filters to strikes whose id exists on the actor
@@ -112,9 +125,7 @@ export async function updateMeleeItems(
         'system.traits.value': strike.traits || [],
         [`flags.${CREATURE_FLAG}.${ITEM_BENCHMARK_KEY}`]: replaceValue(strikeBenchmarkFlag(strike, level))
       };
-      if (!attackUnedited) {
-        update['system.bonus.value'] = calculateStrikeStats(level, strike.attackBenchmark, strike.damageBenchmark).attackBonus;
-      }
+      if (attackBonus !== null) update['system.bonus.value'] = attackBonus;
       if (!damageRollsEqual(composed, existingRolls)) {
         update['system.damageRolls'] = replaceValue(composed.rolls);
       }

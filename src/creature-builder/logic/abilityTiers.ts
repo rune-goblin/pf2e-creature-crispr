@@ -60,7 +60,7 @@ export function scalesWithLevel(sv: ScalableValue): boolean {
   return isBenchmarked(sv) && !isSkillCheckDc(sv);
 }
 
-type TierLabel = 'low' | 'moderate' | 'high' | 'extreme';
+export type TierLabel = 'low' | 'moderate' | 'high' | 'extreme';
 
 /** One tier of a benchmark ladder: scalars under `below` read as `label`, which sits exactly at `at`. */
 interface ScalarRung {

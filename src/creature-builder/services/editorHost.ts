@@ -1,6 +1,6 @@
 import type { NPCPF2e } from 'foundry-pf2e';
 import type { EditableCreature } from '../logic/editableCreature';
-import type { CreatureSaveTarget } from '../logic/contracts';
+import type { CreatureSaveTarget, StoredCreatureData } from '../logic/contracts';
 import type { CreatureStats, CreatureBenchmarks, TroopSize } from '../logic/models';
 import { getDefaultBenchmarks, TROOP_SIZES } from '../logic/models';
 import { pf2eToSize } from '../logic/sizes';
@@ -17,6 +17,7 @@ import {
 } from './actorQueries';
 import { readActorStatsAndBenchmarks, deriveBenchmarksFromActor } from './actorStatsExtractor';
 import { getActiveSaveTarget } from './saveTargetRegistry';
+import { CREATURE_FLAG, CREATURE_DATA_KEY } from './constants';
 
 // TroopSize only spans large/huge/gargantuan; the system forces a grg token footprint regardless of
 // stored size, so a troop authored at any other size loads at the gargantuan default.
@@ -38,6 +39,18 @@ export function loadCreatureForEdit(
     console.error('[CreatureEditor] Actor not found:', actorId);
     return null;
   }
+  return loadCreatureFromActor(actor, target);
+}
+
+/**
+ * {@link loadCreatureForEdit} over a document. A compendium actor has no world id for the target to
+ * read by, so its stored data comes from CRISPR's flag on the document itself.
+ */
+export function loadCreatureFromActor(
+  actor: NPCPF2e,
+  target: CreatureSaveTarget = getActiveSaveTarget()
+): EditableCreature {
+  const actorId = actor.id;
 
   const level = actor.system?.details?.level?.value ?? 1;
   const traits = actor.system?.traits?.value || [];
@@ -47,7 +60,9 @@ export function loadCreatureForEdit(
 
   // Flagged creatures keep their stored benchmarks/baseStats verbatim. Actors without the
   // flag back-solve from live stats, so editing them never resets their real numbers.
-  const creatureData = target.loadCreatureData?.(actorId);
+  const creatureData = actor.pack
+    ? (actor.getFlag(CREATURE_FLAG, CREATURE_DATA_KEY) as StoredCreatureData | undefined)
+    : target.loadCreatureData?.(actorId);
   const fromActor = creatureData ? undefined : readActorStatsAndBenchmarks(actor, level);
   const benchmarks = creatureData?.benchmarks ?? fromActor?.benchmarks ?? deriveBenchmarksFromActor(actor, level);
   const baseLevel = creatureData ? creatureData.baseLevel : level;
@@ -63,14 +78,14 @@ export function loadCreatureForEdit(
     benchmarks,
     baseLevel,
     baseStats,
-    strikes: getStrikesFromActor(actorId),
-    specialAbilities: getSpecialAbilitiesFromActor(actorId),
-    immunities: getImmunitiesFromActor(actorId),
-    resistances: getResistancesFromActor(actorId),
-    weaknesses: getWeaknessesFromActor(actorId),
-    speeds: getSpeedsFromActor(actorId),
-    languages: getLanguagesFromActor(actorId),
-    senses: getSensesFromActor(actorId),
+    strikes: getStrikesFromActor(actor),
+    specialAbilities: getSpecialAbilitiesFromActor(actor),
+    immunities: getImmunitiesFromActor(actor),
+    resistances: getResistancesFromActor(actor),
+    weaknesses: getWeaknessesFromActor(actor),
+    speeds: getSpeedsFromActor(actor),
+    languages: getLanguagesFromActor(actor),
+    senses: getSensesFromActor(actor),
     portraitImage: actor.img,
     tokenImage: actor.prototypeToken?.texture?.src ?? undefined,
     importedFrom: creatureData?.importedFrom,

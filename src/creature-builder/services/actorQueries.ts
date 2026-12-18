@@ -5,7 +5,7 @@
  * creature editor and import flows.
  */
 
-import type { NPCPF2e, MeleePF2e } from 'foundry-pf2e';
+import type { ActorPF2e, NPCPF2e, MeleePF2e } from 'foundry-pf2e';
 import type { CreatureStrike, SpecialAbility, ScalableValue, DamageModifier, Immunity, CreatureSpeeds, CreatureSense, SenseType, SenseAcuity } from '../logic/models';
 import { createDefaultStrike } from '../logic/models';
 import { getStatRangesForLevel, statToScalar4 } from '../logic/creatureStatTables';
@@ -32,6 +32,13 @@ import {
   ABILITY_BENCHMARK_KEY
 } from './constants';
 import type { ItemBenchmarkData, AbilityBenchmarkData, CreatureActorData, StrikeDamageOrigin } from './types';
+
+/** A world actor's id, or an actor document — a compendium actor included. */
+export type ActorRef = string | ActorPF2e;
+
+function resolveActor(ref: ActorRef): ActorPF2e | undefined {
+  return typeof ref === 'string' ? game.actors?.get(ref) : ref;
+}
 
 /** World NPCs that aren't already CRISPR members — the import-an-existing-actor candidates. */
 export function getAvailableNPCActors(): Array<{ id: string; name: string; level: number }> {
@@ -142,8 +149,8 @@ function readSlugList(raw: unknown): string[] | undefined {
  * Get resistances from an actor's system attributes.
  * PF2e stores these in actor.system.attributes.resistances
  */
-export function getResistancesFromActor(actorId: string): DamageModifier[] {
-  const actor = game.actors?.get(actorId);
+export function getResistancesFromActor(actorRef: ActorRef): DamageModifier[] {
+  const actor = resolveActor(actorRef);
   if (!actor) return [];
 
   const resistances = actor.system?.attributes?.resistances ?? [];
@@ -161,8 +168,8 @@ export function getResistancesFromActor(actorId: string): DamageModifier[] {
  * Get weaknesses from an actor's system attributes.
  * PF2e stores these in actor.system.attributes.weaknesses
  */
-export function getWeaknessesFromActor(actorId: string): DamageModifier[] {
-  const actor = game.actors?.get(actorId);
+export function getWeaknessesFromActor(actorRef: ActorRef): DamageModifier[] {
+  const actor = resolveActor(actorRef);
   if (!actor) return [];
 
   const weaknesses = actor.system?.attributes?.weaknesses ?? [];
@@ -178,8 +185,8 @@ export function getWeaknessesFromActor(actorId: string): DamageModifier[] {
  * Get immunities from an actor's system attributes.
  * PF2e stores these in actor.system.attributes.immunities (type + optional exceptions, no value).
  */
-export function getImmunitiesFromActor(actorId: string): Immunity[] {
-  const actor = game.actors?.get(actorId);
+export function getImmunitiesFromActor(actorRef: ActorRef): Immunity[] {
+  const actor = resolveActor(actorRef);
   if (!actor) return [];
 
   const immunities = actor.system?.attributes?.immunities ?? [];
@@ -203,8 +210,8 @@ type ActorSpeedSourceView = {
  * the bug that stripped every converted troop's fly/swim and flattened land to 25. The stored
  * source keeps this shape and is where `buildSpeedSystem` writes, so it is the lossless location.
  */
-export function getSpeedsFromActor(actorId: string): CreatureSpeeds {
-  const actor = game.actors?.get(actorId) as unknown as ActorSpeedSourceView | undefined;
+export function getSpeedsFromActor(actorRef: ActorRef): CreatureSpeeds {
+  const actor = resolveActor(actorRef) as unknown as ActorSpeedSourceView | undefined;
   const speed = actor?._source?.system?.attributes?.speed;
   const speeds: CreatureSpeeds = { land: speed?.value ?? 25 };
   for (const other of speed?.otherSpeeds ?? []) {
@@ -216,15 +223,15 @@ export function getSpeedsFromActor(actorId: string): CreatureSpeeds {
 }
 
 /** Get spoken languages from an actor's `system.details.languages.value`. */
-export function getLanguagesFromActor(actorId: string): string[] {
-  const actor = game.actors?.get(actorId) as NPCPF2e | undefined;
+export function getLanguagesFromActor(actorRef: ActorRef): string[] {
+  const actor = resolveActor(actorRef) as NPCPF2e | undefined;
   const languages = (actor?.system?.details as { languages?: { value?: string[] } } | undefined)?.languages?.value;
   return Array.isArray(languages) ? [...languages] : [];
 }
 
 /** Get senses from an actor's `system.perception.senses`, dropping empty acuity/range. */
-export function getSensesFromActor(actorId: string): CreatureSense[] {
-  const actor = game.actors?.get(actorId) as NPCPF2e | undefined;
+export function getSensesFromActor(actorRef: ActorRef): CreatureSense[] {
+  const actor = resolveActor(actorRef) as NPCPF2e | undefined;
   const raw = (actor?.system?.perception as { senses?: Array<{ type?: string; acuity?: string; range?: number | null }> } | undefined)?.senses ?? [];
   const out: CreatureSense[] = [];
   for (const s of raw) {
@@ -328,9 +335,9 @@ function reproducesRolls(strike: CreatureStrike, level: number, rolls: Record<st
  * Get strikes from an actor's melee items, including their benchmark data.
  * This reads directly from the actor's embedded items and their flags.
  */
-export function getStrikesFromActor(actorId: string): CreatureStrike[] {
+export function getStrikesFromActor(actorRef: ActorRef): CreatureStrike[] {
   // Module only operates on NPCs; narrow so melee items carry their PF2e item type.
-  const actor = game.actors?.get(actorId) as NPCPF2e | undefined;
+  const actor = resolveActor(actorRef) as NPCPF2e | undefined;
   if (!actor) return [];
 
   const items = actor.items?.contents ?? [];
@@ -463,8 +470,8 @@ export function actionItemToSpecialAbility(item: AbilityItemView, parseLevel: nu
  * Get special abilities from an actor's items (actions, creature feats).
  * Includes benchmark data from flags if present, otherwise parses descriptions.
  */
-export function getSpecialAbilitiesFromActor(actorId: string): SpecialAbility[] {
-  const actor = game.actors?.get(actorId);
+export function getSpecialAbilitiesFromActor(actorRef: ActorRef): SpecialAbility[] {
+  const actor = resolveActor(actorRef);
   if (!actor) return [];
 
   const currentLevel = actor.system?.details?.level?.value ?? 1;

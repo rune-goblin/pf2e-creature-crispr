@@ -20,8 +20,9 @@ This plan is Phase 0: everything ReignMaker still computes with the vendored ker
    compendium actor loads as an `EditableCreature`. `previewCreatureAtLevel(actor, level)` runs the
    rescale computation and returns level, HP, AC and each strike's attack and damage, writing nothing.
 4. **Ability audit.** `auditAbility(description, level)` and `TROOP_TARGET_TIER` on the API.
-5. **Troop export.** `exportActorSource(actorId, { troopExport })` returns the kernel-normalized
-   troop document.
+5. **Troop export.** `normalizeTroopExport(raw, opts)` and `troopSizeLabel` on the API, pure. The
+   consumer's flags derive from the raw source, so the consumer calls `exportActorSource` and
+   normalizes the result; CRISPR still performs every transformation.
 6. **Release.** Version bump, API docs with version gates, `npm run check`, `npm test`, e2e. The
    release carries the template-grammar change (`ability-scaling-code-health.md`), so ReignMaker
    must release against it.

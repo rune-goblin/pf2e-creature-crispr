@@ -16,10 +16,14 @@ import {
   applyTroopToActor,
   convertActorToTroop,
   rescaleActorToLevel,
+  previewCreatureAtLevel,
   exportActorSource,
   exportActorSourceToFile
 } from './creature-builder/services';
 import type { CrisprApi } from './creature-builder/logic/api';
+import { auditAbility } from './creature-builder/logic/abilityAudit';
+import { TROOP_TARGET_TIER } from './creature-builder/logic/abilityTiers';
+import { normalizeTroopExport, troopSizeLabel } from './creature-builder/logic/troopExport';
 
 Hooks.once('init', () => {
   console.log(`${MODULE_ID} | init`);
@@ -43,7 +47,12 @@ Hooks.once('ready', () => {
     applyTroopToActor,
     convertActorToTroop,
     rescaleActorToLevel,
+    previewCreatureAtLevel,
+    auditAbility,
+    troopTargetTier: TROOP_TARGET_TIER,
     exportActorSource,
+    normalizeTroopExport,
+    troopSizeLabel,
     exportActorSourceToFile
   };
   // `api` is the Foundry convention for a public API, but isn't a typed field on Module.
