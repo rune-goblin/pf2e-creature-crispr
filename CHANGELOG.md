@@ -5,6 +5,8 @@ Notable changes to **PF2E Creature CRISPR**. Format follows
 
 ## [Unreleased]
 
+## [0.14.1] — 2026-12-18
+
 ### Fixed
 
 - **A save without edits writes nothing new.** The editor reads IWR and senses from the prepared
