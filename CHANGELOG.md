@@ -5,6 +5,8 @@ Notable changes to **PF2E Creature CRISPR**. Format follows
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-18
+
 ### Changed
 
 - **A consumer target's update claims the actor.** An update or rescale through a target that
