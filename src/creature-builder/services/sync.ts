@@ -110,6 +110,7 @@ export async function updateCreature(
     // D2: store exactly what the editor holds — undefined once a benchmark edit cleared it.
     baseStats: updates.baseStats,
     importedFrom: currentData?.importedFrom,
+    saveTargetId: currentData?.saveTargetId,
     createdAt: currentData?.createdAt || Date.now(),
     updatedAt: Date.now()
   });

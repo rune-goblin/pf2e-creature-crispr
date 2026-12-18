@@ -39,9 +39,13 @@ export async function ensureCreatureFolder(): Promise<string> {
   return folder.id;
 }
 
-export async function createNPCInFolder(name: string, additionalData: Record<string, unknown> = {}) {
+export async function createNPCInFolder(
+  name: string,
+  additionalData: Record<string, unknown> = {},
+  folderId?: string
+) {
   if (!game.actors) throw new Error('Foundry VTT not initialized — cannot create actors');
-  const folderId = await ensureCreatureFolder();
+  folderId ??= await ensureCreatureFolder();
   const actor = await Actor.create({
     name,
     type: 'npc',

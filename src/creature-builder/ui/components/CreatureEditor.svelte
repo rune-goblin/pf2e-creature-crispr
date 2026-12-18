@@ -70,10 +70,10 @@
     try {
       if (mode === 'create' || mode === 'import') {
         const actorId = await target.createActor(c);
-        await target.onAfterSave?.(actorId, c, 'create');
+        await target.onAfterSave?.(actorId, c, 'create', { mode: 'create' });
       } else if (c.actorId) {
         await target.updateActor(c.actorId, c);
-        await target.onAfterSave?.(c.actorId, c, 'update');
+        await target.onAfterSave?.(c.actorId, c, 'update', { mode: 'update' });
       }
       env.notify.info(`Saved creature: ${c.name}`);
       endSession();
@@ -114,7 +114,7 @@
     isSavingAs = true;
     try {
       const newActorId = await target.cloneActor(c.actorId, trimmedName, c);
-      await target.onAfterSave?.(newActorId, c, 'clone');
+      await target.onAfterSave?.(newActorId, c, 'clone', { mode: 'clone', sourceActorId: c.actorId });
       env.notify.info(`Saved creature copy: ${trimmedName}`);
       showSaveAsDialog = false;
       endSession();
@@ -477,7 +477,7 @@
       }}
     />
     <p class="save-as-hint">
-      Creates a new actor in the Creature CRISPR folder with the current edits. The original creature is left unchanged.
+      Creates a new actor with the current edits. The original creature is left unchanged.
     </p>
   </div>
 </Dialog>

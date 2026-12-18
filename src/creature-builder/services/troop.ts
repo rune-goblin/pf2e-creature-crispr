@@ -134,7 +134,7 @@ export async function convertActorToTroop(
   applyTroopConversion(creature, recipe ?? {}, conversionOpts);
 
   await target.updateActor(actorId, creature);
-  await target.onAfterSave?.(actorId, creature, 'update');
+  await target.onAfterSave?.(actorId, creature, 'update', { mode: 'update' });
   logger.info(`Converted actor to troop: ${creature.name}`);
   return actorId;
 }

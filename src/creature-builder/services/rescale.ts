@@ -32,7 +32,7 @@ export async function rescaleActorToLevel(
   stampTroopDefaults(creature);
 
   await target.updateActor(actorId, creature);
-  await target.onAfterSave?.(actorId, creature, 'update');
+  await target.onAfterSave?.(actorId, creature, 'update', { mode: 'update' });
   logger.info(`Rescaled ${creature.name} to level ${next}`);
   return actorId;
 }

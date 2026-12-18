@@ -69,18 +69,40 @@ export interface StoredCreatureData {
   // benchmark edit: reload then recomputes exactly from the stored benchmarks, so absence is correct.
   baseStats?: CreatureStats;
   importedFrom?: string;
+  // The consumer save target that owns the actor; absent for CRISPR's own creatures. Keeps a
+  // consumer's actors out of CRISPR's creature list though they carry CRISPR's flag.
+  saveTargetId?: string;
   createdAt?: number;
   updatedAt?: number;
 }
 
-/** Everything Foundry/actor-specific the editor delegates. A save target OWNS its folder + flag scope. */
+export type SaveMode = 'create' | 'update' | 'clone';
+
+export interface SaveContext {
+  mode: SaveMode;
+  /** The actor a clone (Save As) was copied from. */
+  sourceActorId?: string;
+}
+
+/**
+ * Everything Foundry/actor-specific the editor delegates. A target either supplies all three writes
+ * (`createActor`, `updateActor`, `cloneActor`) and owns persistence outright, or supplies none and
+ * CRISPR writes the actor, placing created and cloned actors in the folder `folderFor` returns.
+ * Supplying some but not all three is rejected at registration.
+ */
 export interface CreatureSaveTarget {
   id: string;
   label: string;
+  /** Folder id for actors CRISPR creates or clones for this target. Omitted → CRISPR's folder. */
+  folderFor?(creature: EditableCreature, context: SaveContext): Promise<string>;
   loadCreatureData?(actorId: string): StoredCreatureData | undefined; // read from the target's flag scope
-  createActor(creature: EditableCreature): Promise<string>; // create in the target's folder + stamp flag
-  updateActor(actorId: string, creature: EditableCreature): Promise<void>;
-  cloneActor(sourceActorId: string, newName: string, creature: EditableCreature): Promise<string>; // Save As
+  createActor?(creature: EditableCreature): Promise<string>; // create in the target's folder + stamp flag
+  updateActor?(actorId: string, creature: EditableCreature): Promise<void>;
+  cloneActor?(sourceActorId: string, newName: string, creature: EditableCreature): Promise<string>; // Save As
   exportActor?(actorId: string): Promise<void>;
-  onAfterSave?(actorId: string, creature: EditableCreature, mode: 'create' | 'update' | 'clone'): Promise<void>;
+  onAfterSave?(actorId: string, creature: EditableCreature, mode: SaveMode, context: SaveContext): Promise<void>;
 }
+
+/** A registered target with its writes filled in, as CRISPR calls it. */
+export type ResolvedSaveTarget = CreatureSaveTarget &
+  Required<Pick<CreatureSaveTarget, 'createActor' | 'updateActor' | 'cloneActor'>>;

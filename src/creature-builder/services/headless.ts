@@ -42,13 +42,13 @@ export async function saveEditableCreature(
 
   if (creature.actorId) {
     await target.updateActor(creature.actorId, creature);
-    await target.onAfterSave?.(creature.actorId, creature, 'update');
+    await target.onAfterSave?.(creature.actorId, creature, 'update', { mode: 'update' });
     logger.info(`Saved creature (update): ${creature.name}`);
     return creature.actorId;
   }
 
   const actorId = await target.createActor(creature);
-  await target.onAfterSave?.(actorId, creature, 'create');
+  await target.onAfterSave?.(actorId, creature, 'create', { mode: 'create' });
   logger.info(`Saved creature (create): ${creature.name}`);
   return actorId;
 }

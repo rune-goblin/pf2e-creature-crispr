@@ -92,8 +92,33 @@ describe('extension API — save targets', () => {
     const newId = await active.createActor(creature);
     expect(newId).toBe('fixture-new');
 
-    await active.onAfterSave?.(newId, creature, 'create');
+    await active.onAfterSave?.(newId, creature, 'create', { mode: 'create' });
     expect(afterSave).toEqual([{ actorId: 'fixture-new', mode: 'create' }]);
+  });
+});
+
+describe('extension API — save-target composition', () => {
+  beforeEach(() => resetSaveTargets());
+
+  it('fills CRISPR\'s writer into a target that supplies no writes, keeping its own hooks', () => {
+    const folderFor = async () => 'folder-1';
+    const onAfterSave = async () => {};
+    registerSaveTarget({ id: 'folder-only', label: 'Folder Only', folderFor, onAfterSave });
+
+    const resolved = getSaveTarget('folder-only')!;
+    expect(resolved.id).toBe('folder-only');
+    expect(resolved.folderFor).toBe(folderFor);
+    expect(resolved.onAfterSave).toBe(onAfterSave);
+    for (const write of ['createActor', 'updateActor', 'cloneActor', 'loadCreatureData', 'exportActor'] as const) {
+      expect(typeof resolved[write]).toBe('function');
+    }
+  });
+
+  it('rejects a target that supplies some writes but not all', () => {
+    expect(() =>
+      registerSaveTarget({ id: 'half', label: 'Half', createActor: async () => 'x' })
+    ).toThrow(/supplies createActor but not updateActor, cloneActor/);
+    expect(getSaveTarget('half')).toBeUndefined();
   });
 });
 

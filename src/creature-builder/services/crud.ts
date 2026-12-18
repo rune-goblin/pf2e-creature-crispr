@@ -121,10 +121,12 @@ function toCreatureEntry(actor: ActorPF2e): CreatureEntry {
  * An actor belongs to the CRISPR workspace if it carries our data flag OR sits in the folder.
  * The flag is the canonical signal (set on import/create) so reorganizing folders never drops a
  * creature from the list; the folder union keeps actors dragged straight into it visible too.
+ * A flag naming a consumer save target marks that consumer's actor, which stays out of the list.
  * Pass `crisprFolderId` to avoid re-finding the folder when filtering many actors.
  */
 export function isCreatureMember(actor: ActorPF2e, crisprFolderId?: string | null): boolean {
-  if (actor.getFlag(CREATURE_FLAG, CREATURE_DATA_KEY)) return true;
+  const data = actor.getFlag(CREATURE_FLAG, CREATURE_DATA_KEY) as CreatureActorData | undefined;
+  if (data && !data.saveTargetId) return true;
   const folderId = crisprFolderId === undefined ? (findCreaturesFolder()?.id ?? null) : crisprFolderId;
   return folderId != null && actor.folder?.id === folderId;
 }
@@ -226,7 +228,12 @@ export async function moveCreaturesToCrisprFolder(actorIds: string[]): Promise<v
 
 // Snapshot a source actor via toObject() (carries flags + embedded items), strip its id so
 // Foundry assigns a fresh one, and create the copy under the given folder with bumped timestamps.
-async function cloneActorInto(source: ActorPF2e, name: string, folderId: string | null): Promise<ActorPF2e> {
+async function cloneActorInto(
+  source: ActorPF2e,
+  name: string,
+  folderId: string | null,
+  saveTargetId?: string
+): Promise<ActorPF2e> {
   const snapshot = source.toObject() as Record<string, unknown>;
   delete snapshot._id;
   snapshot.name = name;
@@ -239,6 +246,7 @@ async function cloneActorInto(source: ActorPF2e, name: string, folderId: string 
   if (flag) {
     await newActor.setFlag(CREATURE_FLAG, CREATURE_DATA_KEY, {
       ...flag,
+      ...(saveTargetId ? { saveTargetId } : {}),
       createdAt: Date.now(),
       updatedAt: Date.now()
     });
@@ -258,10 +266,14 @@ export async function duplicateCreature(actorId: string): Promise<string> {
  * Produces a standalone, independently-editable copy (system data, flags, prototype token,
  * and all embedded items). Apply in-memory editor edits afterward via updateCreature.
  */
-export async function cloneCreatureActor(sourceActorId: string, newName: string): Promise<string> {
+export async function cloneCreatureActor(
+  sourceActorId: string,
+  newName: string,
+  placement: { folderId?: string; saveTargetId?: string } = {}
+): Promise<string> {
   const source = requireActor(sourceActorId);
-  const folderId = await ensureCreatureFolder();
-  const copy = await cloneActorInto(source, newName, folderId);
+  const folderId = placement.folderId ?? (await ensureCreatureFolder());
+  const copy = await cloneActorInto(source, newName, folderId, placement.saveTargetId);
   logger.info(`Cloned ${source.name} → ${newName}`);
   return copy.id;
 }
@@ -284,6 +296,8 @@ export async function createCreatureActor(
     speeds?: CreatureSpeeds;
     languages?: string[];
     senses?: CreatureSense[];
+    folderId?: string;
+    saveTargetId?: string;
   } = {}
 ): Promise<string> {
   const stats = calculateCreatureStats(level, benchmarks);
@@ -322,6 +336,7 @@ export async function createCreatureActor(
           benchmarks,
           baseLevel: level,
           baseStats: stats,
+          ...(options.saveTargetId ? { saveTargetId: options.saveTargetId } : {}),
           createdAt: Date.now(),
           updatedAt: Date.now()
         }
@@ -329,7 +344,7 @@ export async function createCreatureActor(
     }
   };
 
-  const actor = await createNPCInFolder(name, actorData);
+  const actor = await createNPCInFolder(name, actorData, options.folderId);
 
   if (options.strikes?.length) {
     const items = options.strikes.map((strike) => composeStrikeItemData(strike, level));

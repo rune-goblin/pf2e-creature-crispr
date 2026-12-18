@@ -183,17 +183,35 @@ interface StoredCreatureData {     // the flag SHAPE is shared; each target owns
   updatedAt?: number;
 }
 
+interface SaveContext {
+  mode: 'create' | 'update' | 'clone';
+  sourceActorId?: string;                                             // the Save As source, on a clone
+}
+
 interface CreatureSaveTarget {
   id: string;
   label: string;
+  folderFor?(creature: EditableCreature, context: SaveContext): Promise<string>; // folder id for created/cloned actors
   loadCreatureData?(actorId: string): StoredCreatureData | undefined; // read from your flag scope
-  createActor(creature: EditableCreature): Promise<string>;           // create + stamp your flag; returns actorId
-  updateActor(actorId: string, creature: EditableCreature): Promise<void>;
-  cloneActor(sourceActorId: string, newName: string, creature: EditableCreature): Promise<string>; // "Save As"
-  exportActor?(actorId: string): Promise<void>;                       // powers the editor's "Export" button; omit and the button no-ops
-  onAfterSave?(actorId: string, creature: EditableCreature, mode: 'create' | 'update' | 'clone'): Promise<void>;
+  createActor?(creature: EditableCreature): Promise<string>;          // create + stamp your flag; returns actorId
+  updateActor?(actorId: string, creature: EditableCreature): Promise<void>;
+  cloneActor?(sourceActorId: string, newName: string, creature: EditableCreature): Promise<string>; // "Save As"
+  exportActor?(actorId: string): Promise<void>;                       // powers the editor's "Export" button
+  onAfterSave?(actorId: string, creature: EditableCreature, mode: SaveMode, context: SaveContext): Promise<void>;
 }
 ```
+
+A target takes one of two shapes:
+
+- **CRISPR writes** (`>= 0.14.0`). Supply none of `createActor`/`updateActor`/`cloneActor`. CRISPR
+  persists the actor with its own writer, the same one behind its built-in target, and places created
+  and cloned actors in the folder `folderFor` returns (CRISPR's folder when omitted). The actor carries
+  CRISPR's `creatureData` flag with `saveTargetId` set to your target's id, which keeps it out of
+  CRISPR's creature list. `loadCreatureData` and `exportActor` default to CRISPR's. Use
+  `onAfterSave` for your own bookkeeping; on a clone its `context.sourceActorId` names the source.
+- **You write.** Supply all three writes and persist the actor yourself.
+
+Registration rejects a target that supplies some of the three writes but not all.
 
 `EditableCreature`, `CreatureBenchmarks`, `CreatureStats`, and `TroopSize` are kernel types — import
 them from `pf2e-creature-crispr/api` alongside the contracts. `EditableCreature` carries everything the
@@ -257,7 +275,7 @@ const armyProvider: AbilityProvider = {
 };
 ```
 
-### 3. Implement a save target over RM's faction folders
+### 3. Place actors in RM's faction folders
 
 ```ts
 import type { CreatureSaveTarget } from 'pf2e-creature-crispr/api';
@@ -265,19 +283,13 @@ import type { CreatureSaveTarget } from 'pf2e-creature-crispr/api';
 const armyTarget: CreatureSaveTarget = {
   id: 'reignmaker-army',
   label: 'Kingdom Army',
-  loadCreatureData: (actorId) => readArmyFlag(actorId),               // RM's own flag scope
-  createActor: (creature) => createArmyActor(creature),               // into the faction folder
-  updateActor: (actorId, creature) => syncArmyActor(actorId, creature),
-  cloneActor: (sourceId, name, creature) => cloneArmyActor(sourceId, name, creature),
-  onAfterSave: async (actorId, _creature, mode) => {
-    if (mode === 'create' || mode === 'clone') await registerAsArmy(actorId); // RM post-save hook
+  // CRISPR writes the actor; RM only says where it goes and registers it afterwards.
+  folderFor: (_creature, { sourceActorId }) => armyFolderFor(factionOf(sourceActorId)),
+  onAfterSave: async (actorId, _creature, mode, { sourceActorId }) => {
+    if (mode === 'create' || mode === 'clone') await registerAsArmy(actorId, factionOf(sourceActorId));
   }
 };
 ```
-
-`createActor`/`updateActor`/`cloneActor` receive the kernel `EditableCreature`; use the vendored
-kernel math (`calculateCreatureStats`, etc.) to build PF2e system data, exactly as CRISPR's built-in
-target does. `cloneActor` powers "Save As".
 
 ### 4. Wire it up and route the button
 
