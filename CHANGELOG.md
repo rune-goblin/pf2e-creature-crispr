@@ -5,6 +5,47 @@ Notable changes to **PF2E Creature CRISPR**. Format follows
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-18
+
+### Added
+
+- **The API's types ship as a package entry.** A consumer adds CRISPR as a type-only dev dependency
+  and imports `CrisprApi` and the contracts from `pf2e-creature-crispr/api`; no code is copied.
+- **Save targets can leave the actor writes to CRISPR.** A target that supplies none of
+  `createActor`/`updateActor`/`cloneActor` gets CRISPR's writer, which places created and cloned
+  actors in the folder its new `folderFor(creature, context)` returns. The creature flag records the
+  owning target as `saveTargetId`, which keeps the actor out of CRISPR's creature list.
+  `onAfterSave` receives a `SaveContext` naming a Save As source. A target that supplies some
+  writes but not all is rejected at registration.
+- **`previewCreatureAtLevel(actor, level)`** reports what `rescaleActorToLevel` would write (level,
+  HP, AC, strikes, IWR) without writing, for a world or compendium actor.
+- **`auditAbility(description, level)` and `troopTargetTier`** expose the ability scaling audit.
+- **`normalizeTroopExport(raw, opts)` and `troopSizeLabel`** turn `exportActorSource` output into a
+  committed troop document carrying the consumer's own flags.
+
+### Fixed
+
+- **Untrained skills stay off saved creatures.** pf2e 8.7 prepares every core skill with a value,
+  so CRISPR read untrained skills as trained and every save or rescale wrote them to the actor. Only
+  lore skills and the core skills in the actor's source count now.
+- **Re-importing an exported actor keeps its CRISPR data.** `importActorFromSource` replaced a
+  source's provenance, base level and base stats with a fresh reading; a source that carries CRISPR
+  creature data now keeps it.
+- **Damage lists scale every formula.** "2d6 bludgeoning and 2d6 sonic damage" left the first `2d6`
+  at its base value.
+- **Level- and rank-based rates stay as written.** "1d6 per level" and "increases by" text in prose
+  and `@Damage` labels no longer scales; the level already drives it. A DC inside a `@Damage` label
+  no longer corrupts the description.
+- **Ability scaling follow-ups.** A flat troop line (Icy Japes' `1 cold`) benchmarks instead of
+  reading `NaN`; prose that repeats a persistent formula as direct damage scales; an empty
+  `@Template` type labels as "Area radius" instead of throwing.
+- **Row checkboxes in the creature list tick.** A clicked checkbox could revert after the click.
+
+### Changed
+
+- **Ability scaling output changed** for 17+ bestiary descriptions (the fixes above). A consumer that
+  records scaling output should re-record against this release.
+
 ## [0.13.1] — 2026-12-10
 
 ### Fixed
