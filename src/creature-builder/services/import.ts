@@ -3,6 +3,7 @@ import { getDefaultBenchmarks } from '../logic/models';
 import { calculateCreatureStats } from '../logic/creatureStatTables';
 import { TROOP_TRAIT } from '../logic/troop';
 import type { CreatureActorData } from './types';
+import type { StoredCreatureData } from '../logic/contracts';
 import { ensureCreatureFolder, requireActor } from './folderManager';
 import { logger } from './logger';
 import { readActorStatsAndBenchmarks } from './actorStatsExtractor';
@@ -80,7 +81,14 @@ export async function importActorFromSource(source: Record<string, unknown>): Pr
   const actor = (await Actor.create(data as any)) as NPCPF2e | null;
   if (!actor) throw new Error('importActorFromSource: Actor.create returned no actor');
 
-  await stampCrisprManaged(actor, actor.name ?? 'Imported');
+  // An exported CRISPR actor carries its creature data: its benchmarks, base level and provenance
+  // are canonical, and back-solving would replace them with the current level's reading.
+  const carried = actor.getFlag(CREATURE_FLAG, CREATURE_DATA_KEY) as StoredCreatureData | undefined;
+  if (carried) {
+    await actor.setFlag(CREATURE_FLAG, CREATURE_DATA_KEY, { ...carried, createdAt: Date.now(), updatedAt: Date.now() });
+  } else {
+    await stampCrisprManaged(actor, actor.name ?? 'Imported');
+  }
 
   logger.info(`Imported actor from source: ${actor.name}`);
   return actor.id;
