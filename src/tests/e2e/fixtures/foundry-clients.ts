@@ -17,7 +17,8 @@ export const MODULE_ID = 'pf2e-creature-crispr';
 /** Drive Foundry's /join screen to log this context in as a specific user. */
 export async function joinAs(page: Page, userId: string, password = ''): Promise<void> {
   await page.goto('/join');
-  await page.selectOption('select[name="userid"]', userId);
+  // Foundry 14.371 renamed the join form's user field from `userid` to `userId`.
+  await page.selectOption('select[name="userId"]', userId);
   if (password) await page.fill('input[name="password"]', password);
   await Promise.all([
     page.waitForURL(/\/game\b/, { timeout: 30_000 }),
