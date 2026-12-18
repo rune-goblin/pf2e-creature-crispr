@@ -27,3 +27,13 @@ This plan is Phase 0: everything ReignMaker still computes with the vendored ker
    must release against it.
 
 Each step ships with its tests; e2e specs drive the public API in a real world.
+
+## Findings
+
+- **pf2e 8.7 untrained skills (fixed).** pf2e 8.7 prepares every core skill with a `base`, so
+  `extractSkillsFromActor` read untrained skills as authored and every save wrote them.
+  `rescale-api.spec.ts` caught it.
+- **Zero-edit save writes pf2e defaults (open).** pf2e 8.7.2's compendium sources omit empty
+  `attributes.immunities`/`resistances`/`weaknesses`, `details.creatureType` and default sense
+  `acuity`; a zero-edit save writes them back. No gameplay effect, but
+  `export-roundtrip.spec.ts:64` stays red until saves skip values equal to pf2e's defaults.

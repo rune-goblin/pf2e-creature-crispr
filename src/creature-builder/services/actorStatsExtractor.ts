@@ -38,10 +38,16 @@ function extractStatsFromActor(actor: NPCPF2e): Pick<CreatureStats,
   };
 }
 
-/** Non-zero trained skills, keyed by skill name. */
+/**
+ * Non-zero trained skills, keyed by skill name. pf2e 8.7 prepares every core skill with a `base`,
+ * untrained ones at their attribute modifier, so a skill counts only when pf2e itself calls it
+ * proficient: a lore skill, or a core skill present in the actor's source.
+ */
 function extractSkillsFromActor(actor: NPCPF2e): Record<string, number> {
   const skills: Record<string, number> = {};
+  const authored = actor._source.system.skills ?? {};
   for (const [skillName, skillData] of Object.entries(actor.system?.skills ?? {})) {
+    if (!skillData?.lore && !(skillName in authored)) continue;
     const value = skillData?.base ?? skillData?.value ?? 0;
     if (value !== 0) skills[skillName] = value;
   }
