@@ -101,6 +101,39 @@ test.describe('a save target that leaves the writes to CRISPR', () => {
     await expect(rows.filter({ hasText: result.name })).toHaveCount(0);
   });
 
+  test('a rescale through the target claims an imported creature and takes it out of the list', async ({ gmPage }) => {
+    const result = await gmPage.evaluate(
+      async ({ uuid, mod, targetId, folder }) => {
+        const w = window as any;
+        const api = w.game.modules.get(mod).api;
+        const id = await api.importCreatureFromCompendium(uuid);
+        // A consumer adopts a creature into its own folder; one left in CRISPR's folder stays listed.
+        await w.game.actors.get(id).update({ name: `__e2e_claimed_${Date.now()}`, folder });
+        const ownerBefore = w.game.actors.get(id).getFlag(mod, 'creatureData')?.saveTargetId;
+        await api.rescaleActorToLevel(id, 5, { saveTargetId: targetId });
+        const actor = w.game.actors.get(id);
+        return {
+          id,
+          name: actor.name as string,
+          ownerBefore,
+          ownerAfter: actor.getFlag(mod, 'creatureData')?.saveTargetId,
+          level: actor.system.details.level.value
+        };
+      },
+      { uuid: NOBLE, mod: MODULE_ID, targetId: TARGET_ID, folder: folderId }
+    );
+    trash.push(result.id);
+
+    expect(result.ownerBefore).toBeUndefined();
+    expect(result.ownerAfter).toBe(TARGET_ID);
+    expect(result.level).toBe(5);
+
+    await openBuilder(gmPage);
+    const rows = gmPage.locator(`#${BUILDER_ID} .creatures-table tbody tr`);
+    await expect(rows.first()).toBeVisible();
+    await expect(rows.filter({ hasText: result.name })).toHaveCount(0);
+  });
+
   test('Save As in the editor clones into the target folder and names the source', async ({ gmPage }) => {
     const sourceId = await gmPage.evaluate(
       async ({ uuid, mod, targetId }) => {

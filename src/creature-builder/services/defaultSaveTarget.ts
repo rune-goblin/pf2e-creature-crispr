@@ -66,7 +66,7 @@ export function createCrisprWriter(owner: Pick<CreatureSaveTarget, 'id' | 'folde
     },
 
     async updateActor(actorId: string, creature: EditableCreature): Promise<void> {
-      await writeCreature(actorId, creature, creature.name, creature.strikes, creature.specialAbilities);
+      await writeCreature(actorId, creature, creature.name, creature.strikes, creature.specialAbilities, saveTargetId);
     },
 
     async cloneActor(sourceActorId: string, newName: string, creature: EditableCreature): Promise<string> {
@@ -87,7 +87,7 @@ export function createCrisprWriter(owner: Pick<CreatureSaveTarget, 'id' | 'folde
       const remappedStrikes = creature.strikes.map((s) => (s.id && strikeMap[s.id] ? { ...s, id: strikeMap[s.id] } : s));
       const remappedAbilities = creature.specialAbilities.map((a) => (a.id && abilityMap[a.id] ? { ...a, id: abilityMap[a.id] } : a));
 
-      await writeCreature(newActorId, creature, newName, remappedStrikes, remappedAbilities);
+      await writeCreature(newActorId, creature, newName, remappedStrikes, remappedAbilities, saveTargetId);
       return newActorId;
     },
 
@@ -97,13 +97,16 @@ export function createCrisprWriter(owner: Pick<CreatureSaveTarget, 'id' | 'folde
   };
 }
 
-// The update path, shared by update and clone (a clone is written over a copy of its source).
+// The update path, shared by update and clone (a clone is written over a copy of its source). A
+// consumer target's write claims the actor for that target, so an actor it adopted (a cloned
+// compendium creature, say) leaves CRISPR's list; CRISPR's own writes keep the actor's owner.
 async function writeCreature(
   actorId: string,
   creature: EditableCreature,
   name: string,
   strikes: EditableCreature['strikes'],
-  specialAbilities: EditableCreature['specialAbilities']
+  specialAbilities: EditableCreature['specialAbilities'],
+  saveTargetId: string | undefined
 ): Promise<void> {
   const { traits, weaknesses } = troopAdjusted(creature);
   // Read the level before updateCreature rewrites it — the strike sync must know whether this save
@@ -131,7 +134,8 @@ async function writeCreature(
     weaknesses,
     speeds: creature.speeds,
     languages: creature.languages,
-    senses: creature.senses
+    senses: creature.senses,
+    saveTargetId
   });
   await updateMeleeItems(actorId, strikes, creature.level, { levelChanged });
   await updateAbilityItems(actorId, specialAbilities, creature.level);

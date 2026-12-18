@@ -43,6 +43,7 @@ export async function updateCreature(
     speeds?: CreatureSpeeds;
     languages?: string[];
     senses?: CreatureSense[];
+    saveTargetId?: string;
   }
 ): Promise<void> {
   // requireActor yields a world actor (ActorPF2e<null>); normalize to NPCPF2e for the
@@ -136,7 +137,7 @@ export async function updateCreature(
     // D2: store exactly what the editor holds — undefined once a benchmark edit cleared it.
     baseStats: updates.baseStats,
     importedFrom: currentData?.importedFrom,
-    saveTargetId: currentData?.saveTargetId,
+    saveTargetId: updates.saveTargetId ?? currentData?.saveTargetId,
     createdAt: currentData?.createdAt || Date.now(),
     updatedAt: Date.now()
   });

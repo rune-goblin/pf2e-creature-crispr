@@ -5,6 +5,13 @@ Notable changes to **PF2E Creature CRISPR**. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A consumer target's update claims the actor.** An update or rescale through a target that
+  leaves the writes to CRISPR now records that target as the actor's `saveTargetId`, as a create
+  or clone already did, so an actor the consumer adopted leaves CRISPR's creature list. CRISPR's
+  own writes keep the actor's owner.
+
 ## [0.14.1] — 2026-12-18
 
 ### Fixed

@@ -212,7 +212,10 @@ A target takes one of two shapes:
   persists the actor with its own writer, the same one behind its built-in target, and places created
   and cloned actors in the folder `folderFor` returns (CRISPR's folder when omitted). The actor carries
   CRISPR's `creatureData` flag with `saveTargetId` set to your target's id, which keeps it out of
-  CRISPR's creature list. `loadCreatureData` and `exportActor` default to CRISPR's. Use
+  CRISPR's creature list unless it sits in CRISPR's folder. An update through your target, a
+  `rescaleActorToLevel` included, claims an actor it did not create the same way (`>= 0.15.0`), so a
+  compendium creature you clone and rescale leaves CRISPR's list. `loadCreatureData` and
+  `exportActor` default to CRISPR's. Use
   `onAfterSave` for your own bookkeeping; on a clone its `context.sourceActorId` names the source.
 - **You write.** Supply all three writes and persist the actor yourself.
 
